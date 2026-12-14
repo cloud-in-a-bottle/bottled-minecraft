@@ -87,7 +87,9 @@ class ServerProcess:
         self._status = "running"
         self._psutil_proc = psutil.Process(self._process.pid)
         self._psutil_proc.cpu_percent()  # initialise CPU baseline
-        self._log_file = session_log_path(server.name, self._session_id, datetime.now()).open("w", encoding="utf-8")
+        self._log_file = session_log_path(server.name, self._session_id, datetime.now(), self._save).open(
+            "w", encoding="utf-8"
+        )
         self._reader_task = asyncio.create_task(self._read_output())
 
     async def _read_output(self) -> None:

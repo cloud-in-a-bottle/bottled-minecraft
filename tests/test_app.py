@@ -50,6 +50,11 @@ def test_saves_of_nonexistent_server_fails(stack: OpenhostStack) -> None:
     assert response.status_code == 404
 
 
+def test_sessions_of_nonexistent_server_fails(stack: OpenhostStack) -> None:
+    response = stack.owner_session.get(f"{stack.url}/api/servers/no-such-server/sessions")
+    assert response.status_code == 404
+
+
 def test_stop_nonexistent_session_fails(stack: OpenhostStack) -> None:
     response = stack.owner_session.post(f"{stack.url}/api/running/9999/stop")
     assert response.status_code == 404

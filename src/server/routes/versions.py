@@ -6,7 +6,6 @@ from litestar.status_codes import HTTP_500_INTERNAL_SERVER_ERROR
 
 from server.datatypes import JavaRequirement
 from server.java import is_java_downloaded
-from server.java import list_downloaded_java_versions
 from server.java import required_java_version
 from server.mod_loaders import fetch_loader_versions
 from server.version_data import VERSION_MAP
@@ -41,11 +40,6 @@ async def api_modloader_versions(loader: str, mc_version: str) -> list[str]:
         return await fetch_loader_versions(loader, mc_version)
     except RuntimeError as e:
         raise HTTPException(status_code=HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e)) from e
-
-
-@get("/api/java/downloaded", sync_to_thread=False)
-def api_java_downloaded() -> list[int]:
-    return list_downloaded_java_versions()
 
 
 @get("/api/java/required", sync_to_thread=False)

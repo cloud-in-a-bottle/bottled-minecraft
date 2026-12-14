@@ -1,7 +1,6 @@
 import asyncio
 import os
 import platform
-import re
 import tarfile
 import tempfile
 from pathlib import Path
@@ -47,21 +46,6 @@ def _java_bin(java_version: int) -> Path:
                 if candidate.is_file():
                     return candidate.resolve()
     raise FileNotFoundError(f"No Java {java_version} JRE found under {base}")
-
-
-def list_downloaded_java_versions() -> list[int]:
-    base = _jre_base()
-    if not base.exists():
-        return []
-    versions: set[int] = set()
-    for entry in base.iterdir():
-        if not entry.is_dir():
-            continue
-        # Adoptium names Java 9+ "jdk-17.0.9+9-jre" and Java 8 "jdk8u432-b06-jre".
-        m = re.match(r"^jdk-?(\d+)[.u]", entry.name)
-        if m:
-            versions.add(int(m.group(1)))
-    return sorted(versions)
 
 
 def is_java_downloaded(java_version: int) -> bool:

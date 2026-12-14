@@ -6,6 +6,7 @@ import io
 import sqlite3
 import zipfile as _zipfile
 from collections.abc import AsyncGenerator
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -36,6 +37,9 @@ from server.servers import list_servers
 from server.servers import save_launch_settings
 from server.servers import set_last_save
 from server.servers import update_server_jar
+from server.sessions import list_sessions
+from server.sessions import read_session_log
+from server.sessions import session_log_path
 from server.version_data import VERSION_MAP
 from server.versions import download_version
 from server.versions import ensure_version
@@ -614,3 +618,23 @@ class TestCleanupLoaderFiles:
         (tmp_path / "forge-1.16.5-36.2.35.jar").write_bytes(b"")
         cleanup_loader_files(tmp_path, "vanilla")
         assert (tmp_path / "forge-1.16.5-36.2.35.jar").exists()
+
+
+class TestSessions:
+    def test_lists_newest_first_with_save(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        _env(monkeypatch, tmp_path)
+        session_log_path("s", 1, datetime(2026, 1, 2, 3, 4, 5), "world").write_text("one\n")
+        session_log_path("s", 2, datetime(2026, 1, 3, 3, 4, 5), "creative").write_text("two\n")
+        # A log from before saves were recorded in the filename.
+        (tmp_path / "logs" / "s" / "000003-2026-01-04T03-04-05.log").write_text("three\n")
+        assert [(e.session_id, e.started_at, e.save) for e in list_sessions("s")] == [
+            (3, "2026-01-04T03-04-05", ""),
+            (2, "2026-01-03T03-04-05", "creative"),
+            (1, "2026-01-02T03-04-05", "world"),
+        ]
+        assert read_session_log("s", 2) == ["two"]
+        assert list_sessions("other") == []
+        with pytest.raises(FileNotFoundError):
+            read_session_log("s", 9)
+        with pytest.raises(ValueError):
+            list_sessions("../s")

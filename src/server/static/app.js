@@ -8,7 +8,7 @@ let currentServer = null;   // the server shown in the server page, or null on t
 let consoleSessionId = null;
 let consolePollTimer = null;
 let consoleLineCount = 0;
-let sessionsLoaded = false;
+let liveSessionId = null;   // session shown in the console, to notice when it ends
 
 const MINECRAFT_PORTS = [25565, 25566, 25567, 25568, 25569];
 const LIVE_STATUSES = ['running', 'stopping', 'saving'];
@@ -93,19 +93,6 @@ function liveFor(name) {
     return running.find(r => r.server === name && LIVE_STATUSES.includes(r.status));
 }
 
-// ── Tabs ───────────────────────────────────────────────────────────
-
-function switchTab(name) {
-    document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
-    document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
-    document.querySelector(`.tab[data-tab="${name}"]`).classList.add('active');
-    document.getElementById(`tab-${name}`).classList.add('active');
-    if (name === 'sessions' && !sessionsLoaded) {
-        sessionsLoaded = true;
-        loadSessions();
-    }
-}
-
 // ── Versions ───────────────────────────────────────────────────────
 
 async function loadVersionMap() {
@@ -117,40 +104,10 @@ async function loadVersionMap() {
     }
 }
 
-async function loadAvailableVersions() {
-    const snapshots = document.getElementById('available-snapshots').checked;
-    const r = await fetch(`/api/versions?snapshots=${snapshots}`);
-    const container = document.getElementById('available-tags');
-    if (!r.ok) {
-        showError(await apiErrorDetail(r));
-        container.innerHTML = '<span class="tag-empty">Unavailable</span>';
-        return;
-    }
-    const versions = await r.json();
-    container.innerHTML = versions.length
-        ? versions.map(v => `<span class="tag">${v}</span>`).join('')
-        : '<span class="tag-empty">None available</span>';
-}
-
+// Which server JARs are cached, so the create form can say what it is about to download.
 async function loadDownloadedVersions() {
     const r = await fetch('/api/versions/downloaded');
-    if (!r.ok) return;
-    const versions = await r.json();
-    downloadedVersions = new Set(versions);
-    const container = document.getElementById('downloaded-tags');
-    container.innerHTML = versions.length
-        ? versions.map(v => `<span class="tag">${v}</span>`).join('')
-        : '<span class="tag-empty">None downloaded yet</span>';
-}
-
-async function loadDownloadedJavaVersions() {
-    const r = await fetch('/api/java/downloaded');
-    if (!r.ok) return;
-    const versions = await r.json();
-    const container = document.getElementById('downloaded-java-tags');
-    container.innerHTML = versions.length
-        ? versions.map(v => `<span class="tag">Java ${v}</span>`).join('')
-        : '<span class="tag-empty">None downloaded yet</span>';
+    if (r.ok) downloadedVersions = new Set(await r.json());
 }
 
 // Fill a <select> with Minecraft versions, then (for modded) the matching loader versions.
@@ -396,7 +353,7 @@ async function createServer() {
 
     if (!r.ok) { showError(await apiErrorDetail(r)); return; }
     toggleNewServer();
-    await Promise.all([loadServers(), loadDownloadedVersions(), loadDownloadedJavaVersions()]);
+    await Promise.all([loadServers(), loadDownloadedVersions()]);
     openServer(name);
 }
 
@@ -409,6 +366,8 @@ async function openServer(name) {
     currentServer = s;
     saves = [];
     document.getElementById('saves-list').innerHTML = '<div class="empty">Loading…</div>';
+    document.getElementById('logs-list').innerHTML = '<div class="empty">Loading…</div>';
+    closeLog();
     document.getElementById('import-save-form').classList.remove('open');
     document.getElementById('change-jar-form').classList.remove('open');
     document.getElementById('main-view').style.display = 'none';
@@ -416,7 +375,7 @@ async function openServer(name) {
     window.scrollTo(0, 0);
     renderServerHeader();
     updateConsole();
-    await Promise.all([loadSaves(), loadLaunchSettings(), loadServerSettings()]);
+    await Promise.all([loadSaves(), loadLaunchSettings(), loadServerSettings(), loadLogs()]);
 }
 
 function closeServer() {
@@ -434,6 +393,13 @@ function updateServerView() {
     renderServerHeader();
     renderSaves();
     updateConsole();
+    // When the live session ends it becomes a past session: refresh the logs list.
+    const live = liveFor(currentServer.name);
+    const sid = live ? live.session_id : null;
+    if (sid !== liveSessionId) {
+        liveSessionId = sid;
+        loadLogs();
+    }
 }
 
 function renderServerHeader() {
@@ -806,74 +772,60 @@ async function applyJarChange() {
     applyBtn.disabled = false;
     if (!r.ok) { showError(await apiErrorDetail(r)); return; }
     document.getElementById('change-jar-form').classList.remove('open');
-    await Promise.all([loadServers(), loadDownloadedVersions(), loadDownloadedJavaVersions()]);
+    await Promise.all([loadServers(), loadDownloadedVersions()]);
 }
 
-// ── Past sessions ──────────────────────────────────────────────────
+// ── Logs (past sessions of this server) ────────────────────────────
 
-async function loadSessions() {
-    const r = await fetch('/api/sessions');
-    if (!r.ok) return;
-    const groups = await r.json();
-    const container = document.getElementById('sessions-list');
-    if (!groups.length) {
-        container.innerHTML = '<div class="empty">No past sessions.</div>';
+async function loadLogs() {
+    const r = await fetch(serverUrl(currentServer.name, '/sessions'));
+    if (!r.ok) { showError(await apiErrorDetail(r)); return; }
+    const live = sessionFor(currentServer.name);
+    const sessions = (await r.json()).filter(s => !live || s.session_id !== live.session_id);
+    const list = document.getElementById('logs-list');
+    if (!sessions.length) {
+        list.innerHTML = '<div class="empty">No past sessions yet.</div>';
         return;
     }
-    container.innerHTML = groups.map(g => `
-        <div class="sessions-world">
-            <div class="sessions-world-name">${escapeHtml(g.server)}</div>
-            ${g.sessions.map(s => `
-                <div class="session-row">
-                    <span class="session-label">
-                        #${s.session_id} &nbsp;·&nbsp; ${escapeHtml(formatSessionDate(s.started_at))}
-                    </span>
-                    <button onclick="openSessionLog(${jsAttr(g.server)}, ${s.session_id}, ${jsAttr(s.started_at)})">View</button>
-                </div>
-            `).join('')}
-        </div>
-    `).join('');
+    list.innerHTML = sessions.map(s => `
+        <div class="session-row">
+            <span class="session-label">
+                #${s.session_id} &nbsp;·&nbsp; ${escapeHtml(formatSessionDate(s.started_at))}
+                ${s.save ? `&nbsp;·&nbsp; save <b>${escapeHtml(s.save)}</b>` : ''}
+            </span>
+            <button onclick="openLog(${s.session_id}, ${jsAttr(s.started_at)}, ${jsAttr(s.save)})">View</button>
+        </div>`).join('');
 }
 
-async function openSessionLog(server, sessionId, startedAt) {
-    document.getElementById('session-server-name').textContent = server;
-    document.getElementById('session-server-display').textContent = server;
-    document.getElementById('session-num').textContent = sessionId;
-    document.getElementById('session-date').textContent = formatSessionDate(startedAt);
-    document.getElementById('session-terminal').textContent = 'Loading…';
-    document.getElementById('main-view').style.display = 'none';
-    document.getElementById('session-view').style.display = '';
-
-    const r = await fetch(`/api/sessions/log?server=${encodeURIComponent(server)}&session_id=${sessionId}`);
-    const t = document.getElementById('session-terminal');
-    if (!r.ok) {
-        t.textContent = await apiErrorDetail(r);
-        return;
-    }
+async function openLog(sessionId, startedAt, save) {
+    const viewer = document.getElementById('log-viewer');
+    const t = document.getElementById('log-terminal');
+    document.getElementById('log-viewer-title').textContent =
+        `Session #${sessionId} · ${formatSessionDate(startedAt)}${save ? ` · save ${save}` : ''}`;
+    t.textContent = 'Loading…';
+    viewer.style.display = '';
+    viewer.scrollIntoView({block: 'nearest'});
+    const r = await fetch(serverUrl(currentServer.name, `/sessions/${sessionId}/log`));
+    if (!r.ok) { t.textContent = await apiErrorDetail(r); return; }
     const lines = await r.json();
     t.textContent = lines.join('\n');
     t.scrollTop = t.scrollHeight;
 }
 
-function closeSession() {
-    document.getElementById('session-view').style.display = 'none';
-    document.getElementById('main-view').style.display = '';
-    loadSessions();
+function closeLog() {
+    document.getElementById('log-viewer').style.display = 'none';
 }
 
 // ── Init ───────────────────────────────────────────────────────────
 
 loadVersionMap().then(() => Promise.all([loadServers(), refreshRunning()]));
 loadNewServerVersions();
-loadAvailableVersions();
 loadDownloadedVersions();
-loadDownloadedJavaVersions();
 
 const _runningEvents = new EventSource('/api/running/events');
 _runningEvents.onmessage = (e) => {
     running = JSON.parse(e.data);
     renderServerList();
     updateServerView();
-    // A server that just finished saving no longer shows a process; refresh last_save and friends.
 };
 _runningEvents.onerror = (e) => console.warn('[SSE] connection error', e);

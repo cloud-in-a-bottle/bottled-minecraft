@@ -14,30 +14,6 @@
         }
         h1 { font-size: 1.4rem; margin-bottom: 20px; }
 
-        /* Tabs */
-        .tabs {
-            display: flex;
-            border-bottom: 2px solid #e8e8e8;
-            margin-bottom: 24px;
-        }
-        .tab {
-            padding: 9px 16px;
-            border: none;
-            border-bottom: 3px solid transparent;
-            background: none;
-            cursor: pointer;
-            font-size: 0.9rem;
-            color: #777;
-            margin-bottom: -2px;
-            border-radius: 0;
-            font-weight: 400;
-        }
-        .tab:hover { background: none; color: #333; }
-        .tab:disabled:hover { background: none; }
-        .tab.active { color: #2d7d3a; border-bottom-color: #2d7d3a; font-weight: 500; }
-        .tab-content { display: none; }
-        .tab-content.active { display: block; }
-
         /* Server list */
         .server-list { display: flex; flex-direction: column; gap: 8px; }
         .server-card {
@@ -302,13 +278,7 @@
     <div id="main-view">
         <h1>Minecraft Servers</h1>
 
-        <div class="tabs">
-            <button class="tab active" data-tab="servers" onclick="switchTab('servers')">Servers</button>
-            <button class="tab" data-tab="sessions" onclick="switchTab('sessions')">Past Sessions</button>
-            <button class="tab" data-tab="versions" onclick="switchTab('versions')">Versions</button>
-        </div>
-
-        <div id="tab-servers" class="tab-content active">
+        <div id="servers-section">
             <div class="field">
                 <div class="row" style="justify-content:space-between;align-items:center">
                     <label style="margin:0">Each server has its own version, mod loader, port and settings, and can hold several saves.</label>
@@ -358,28 +328,6 @@
             </div>
         </div>
 
-        <div id="tab-sessions" class="tab-content">
-            <div id="sessions-list"><div class="empty">Loading…</div></div>
-        </div>
-
-        <div id="tab-versions" class="tab-content">
-            <div class="field">
-                <label>Available</label>
-                <label class="checkbox-label" style="margin-bottom:6px">
-                    <input type="checkbox" id="available-snapshots" onchange="loadAvailableVersions()">
-                    Include snapshots
-                </label>
-                <div id="available-tags" class="tag-list tag-list-scroll"><span class="tag-empty">Loading…</span></div>
-            </div>
-            <div class="field">
-                <label>Downloaded server JARs <span class="help" title="The first time a version is used, the JAR is downloaded and cached (~50 MB each) and shared by every server on that version.">?</span></label>
-                <div id="downloaded-tags" class="tag-list"><span class="tag-empty">Loading…</span></div>
-            </div>
-            <div class="field">
-                <label>Downloaded Java runtimes <span class="help" title="Different Minecraft versions require different versions of Java, which are downloaded as needed (~90 MB each).">?</span></label>
-                <div id="downloaded-java-tags" class="tag-list"><span class="tag-empty">Loading…</span></div>
-            </div>
-        </div>
     </div>
 
     <!-- ── Server page ───────────────────────────────────────────────────── -->
@@ -565,36 +513,24 @@
         </div>
 
         <div class="section">
+            <h2 class="section-title">Logs <span class="section-note">— console output of past sessions</span></h2>
+            <div id="logs-list"><div class="empty">Loading…</div></div>
+            <div id="log-viewer" style="display:none;margin-top:10px">
+                <div class="row" style="align-items:center;margin-bottom:6px">
+                    <span id="log-viewer-title" style="flex:1;font-size:0.85rem;color:#555"></span>
+                    <button onclick="closeLog()">Close</button>
+                </div>
+                <div id="log-terminal" class="terminal" style="height:360px"></div>
+            </div>
+        </div>
+
+        <div class="section">
             <h2 class="section-title">Delete server</h2>
             <div class="row" style="align-items:center">
                 <span style="flex:1;font-size:0.85rem;color:#666">Removes this server, all of its saves, mods and settings. Cannot be undone.</span>
                 <button id="delete-server-btn" class="btn-danger" onclick="deleteCurrentServer()">Delete server</button>
             </div>
         </div>
-    </div>
-
-    <!-- ── Past session log viewer ───────────────────────────────────────── -->
-    <div id="session-view" style="display:none">
-        <div class="detail-header">
-            <button onclick="closeSession()">← Back</button>
-            <span class="detail-title">
-                <span id="session-server-name"></span> &middot; Session #<span id="session-num"></span>
-            </span>
-            <span class="badge">Past Session</span>
-        </div>
-
-        <div class="stat-bar">
-            <div class="stat-cell">
-                <div class="stat-label">Server</div>
-                <div class="stat-value" id="session-server-display"></div>
-            </div>
-            <div class="stat-cell" style="flex:2">
-                <div class="stat-label">Started</div>
-                <div class="stat-value" id="session-date"></div>
-            </div>
-        </div>
-
-        <div id="session-terminal" class="terminal">Loading…</div>
     </div>
 
     <script src="/app.js"></script>

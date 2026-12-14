@@ -5,7 +5,8 @@ from pathlib import Path
 
 import attr
 
-_FILENAME_RE = re.compile(r"^(\d{6})-(\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2})\.log$")
+# <session id>-<start time>-<save>.log; logs from before saves were recorded have no save part.
+_FILENAME_RE = re.compile(r"^(\d{6})-(\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2})(?:-([A-Za-z0-9_\-]+))?\.log$")
 
 
 def _data_dir() -> Path:
@@ -28,47 +29,42 @@ def _log_dir(server: str) -> Path:
     return _data_dir() / "logs" / server
 
 
-def session_log_path(server: str, session_id: int, started_at: datetime) -> Path:
+def session_log_path(server: str, session_id: int, started_at: datetime, save: str) -> Path:
     d = _log_dir(server)
     d.mkdir(parents=True, exist_ok=True)
     ts = started_at.strftime("%Y-%m-%dT%H-%M-%S")
-    return d / f"{session_id:06d}-{ts}.log"
+    return d / f"{session_id:06d}-{ts}-{save}.log"
 
 
 @attr.s(auto_attribs=True, frozen=True)
 class SessionEntry:
     session_id: int
     started_at: str  # e.g. "2025-06-17T14-30-00"
+    save: str  # "" for logs written before saves were recorded
 
 
-@attr.s(auto_attribs=True, frozen=True)
-class ServerSessions:
-    server: str
-    sessions: list[SessionEntry]
-
-
-def list_all_sessions() -> list[ServerSessions]:
-    logs_dir = _data_dir() / "logs"
-    if not logs_dir.exists():
+def list_sessions(server: str) -> list[SessionEntry]:
+    """Past and current sessions of a server, newest first."""
+    _check_name(server)
+    d = _log_dir(server)
+    if not d.is_dir():
         return []
-    result = []
-    for d in sorted(logs_dir.iterdir()):
-        if not d.is_dir():
-            continue
-        entries = []
-        for f in sorted(d.glob("*.log"), reverse=True):
-            m = _FILENAME_RE.match(f.name)
-            if m:
-                entries.append(SessionEntry(session_id=int(m.group(1)), started_at=m.group(2)))
-        if entries:
-            result.append(ServerSessions(server=d.name, sessions=entries))
-    return result
+    entries = []
+    for f in sorted(d.glob("*.log"), reverse=True):
+        m = _FILENAME_RE.match(f.name)
+        if m:
+            entries.append(SessionEntry(session_id=int(m.group(1)), started_at=m.group(2), save=m.group(3) or ""))
+    return entries
 
 
 def read_session_log(server: str, session_id: int) -> list[str]:
-    if "/" in server or ".." in server:
-        raise ValueError(f"Invalid server name: {server!r}")
+    _check_name(server)
     matches = list(_log_dir(server).glob(f"{session_id:06d}-*.log"))
     if not matches:
         raise FileNotFoundError(f"Session {session_id} not found for server {server!r}")
     return matches[0].read_text().splitlines()
+
+
+def _check_name(server: str) -> None:
+    if "/" in server or ".." in server:
+        raise ValueError(f"Invalid server name: {server!r}")

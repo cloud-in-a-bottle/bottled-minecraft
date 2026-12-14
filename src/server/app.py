@@ -41,10 +41,9 @@ from server.routes.servers import api_servers
 from server.routes.servers import api_start
 from server.routes.servers import api_update_server_config
 from server.routes.servers import api_update_server_jar
-from server.routes.sessions import api_session_log
-from server.routes.sessions import api_sessions
+from server.routes.sessions import api_server_session_log
+from server.routes.sessions import api_server_sessions
 from server.routes.versions import api_downloaded_versions
-from server.routes.versions import api_java_downloaded
 from server.routes.versions import api_java_required
 from server.routes.versions import api_modloader_versions
 from server.routes.versions import api_versions
@@ -118,7 +117,6 @@ app = Litestar(
         api_versions_map,
         api_downloaded_versions,
         api_modloader_versions,
-        api_java_downloaded,
         api_java_required,
         api_servers,
         api_create_server,
@@ -140,8 +138,8 @@ app = Litestar(
         api_running_command,
         api_running_stop,
         api_running_dismiss,
-        api_sessions,
-        api_session_log,
+        api_server_sessions,
+        api_server_session_log,
     ],
     middleware=[_AccessLog],
     dependencies={"app_state": Provide(provide_app_state, sync_to_thread=False)},
