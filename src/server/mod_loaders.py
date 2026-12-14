@@ -250,6 +250,11 @@ def cleanup_loader_files(world_dir: Path, loader: str) -> None:
     if loader in ("forge", "neoforge"):
         for name in ("run.sh", "run.bat", "user_jvm_args.txt"):
             (world_dir / name).unlink(missing_ok=True)
+        # Pre-1.17 Forge installers leave the server jar and a vanilla jar at the top level rather than under
+        # libraries/. Remove them too, or a later version change finds the stale jar and skips reinstalling.
+        for pattern in ("forge-*.jar", "minecraft_server.*.jar"):
+            for jar in world_dir.glob(pattern):
+                jar.unlink()
         libs = world_dir / "libraries"
         if libs.exists():
             shutil.rmtree(libs)
