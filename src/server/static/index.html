@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="utf-8">
-    <title>OpenHost Minecraft Servers</title>
+    <title>Minecraft Servers</title>
     <style>
         * { box-sizing: border-box; }
         body {
@@ -13,30 +13,6 @@
             color: #1a1a1a;
         }
         h1 { font-size: 1.4rem; margin-bottom: 20px; }
-
-        /* Tabs */
-        .tabs {
-            display: flex;
-            border-bottom: 2px solid #e8e8e8;
-            margin-bottom: 24px;
-        }
-        .tab {
-            padding: 9px 16px;
-            border: none;
-            border-bottom: 3px solid transparent;
-            background: none;
-            cursor: pointer;
-            font-size: 0.9rem;
-            color: #777;
-            margin-bottom: -2px;
-            border-radius: 0;
-            font-weight: 400;
-        }
-        .tab:hover { background: none; color: #333; }
-        .tab:disabled:hover { background: none; }
-        .tab.active { color: #2d7d3a; border-bottom-color: #2d7d3a; font-weight: 500; }
-        .tab-content { display: none; }
-        .tab-content.active { display: block; }
 
         /* Server list */
         .server-list { display: flex; flex-direction: column; gap: 8px; }
@@ -109,6 +85,37 @@
         }
         .row { display: flex; gap: 8px; }
         .row select { flex: 1; }
+        .section { margin-top: 28px; }
+        .section-title { font-size: 0.95rem; font-weight: 600; margin: 0 0 10px; }
+        .section-note { font-size: 0.8rem; color: #999; font-weight: 400; }
+        .panel {
+            background: #f5f5f5;
+            border-radius: 7px;
+            padding: 14px;
+            box-shadow: 0 1px 4px rgba(0,0,0,0.08);
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+        .panel .field { margin-bottom: 0; }
+        .server-card.clickable { cursor: pointer; }
+        .server-card.clickable:hover { filter: brightness(0.97); }
+        .save-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            padding: 10px 14px;
+            border-radius: 6px;
+            background: #f7f7f7;
+            font-size: 0.9rem;
+        }
+        .save-row.running { background: #edf7ee; }
+        .save-name { font-weight: 500; }
+        .save-note { color: #888; font-size: 0.8rem; margin-left: 6px; }
+        textarea { width: 100%; box-sizing: border-box; }
+        .btn-danger { background: #fff; color: #c0392b; border-color: #e6b0aa; }
+        .btn-danger:hover { background: #fdf0ef; }
         .new-world { display: none; margin-top: 8px; flex-direction: column; gap: 6px; }
         .new-world.open {
             display: flex;
@@ -269,62 +276,27 @@
 
     <!-- ── Main view ─────────────────────────────────────────────────────── -->
     <div id="main-view">
-        <h1>OpenHost Minecraft Servers</h1>
+        <h1>Minecraft Servers</h1>
 
-        <div class="tabs">
-            <button class="tab active" data-tab="servers" onclick="switchTab('servers')">Servers</button>
-            <button class="tab" data-tab="start" onclick="switchTab('start')">Start Server</button>
-            <button class="tab" data-tab="sessions" onclick="switchTab('sessions')">Past Sessions</button>
-            <button class="tab" data-tab="versions" onclick="switchTab('versions')">Versions</button>
-            <button class="tab" data-tab="customize" onclick="switchTab('customize')">World Customization</button>
-        </div>
-
-        <div id="tab-servers" class="tab-content active">
-            <div id="server-list" class="server-list">
-                <div class="empty">Loading...</div>
-            </div>
-        </div>
-
-        <div id="tab-start" class="tab-content">
+        <div id="servers-section">
             <div class="field">
-                <label>World</label>
-                <div class="row">
-                    <select id="world"><option disabled selected>Loading...</option></select>
-                    <button onclick="toggleNewWorld()">+ New</button>
-                    <button onclick="toggleImportWorld()">Import</button>
+                <div class="row" style="justify-content:space-between;align-items:center">
+                    <label style="margin:0">Each server has its own version, mod loader, port and settings, and can hold several saves.</label>
+                    <button onclick="toggleNewServer()">+ New server</button>
                 </div>
-                <div class="new-world" id="import-world-form">
-                    <input type="text" id="import-world-name" placeholder="world-name" oninput="updateImportBtn()">
-                    <label>Zip file</label>
-                    <input type="file" id="import-world-file" accept=".zip" onchange="updateImportBtn()">
+                <div class="new-world" id="new-server-form">
+                    <input type="text" id="new-server-name" placeholder="server-name">
+                    <label>Minecraft version</label>
                     <div class="new-world-row">
-                        <select id="import-world-version" onchange="updateImportBtn()"><option disabled selected>Loading…</option></select>
-                        <button id="import-btn" onclick="importWorld()" disabled>Import</button>
-                        <button onclick="toggleImportWorld()">Cancel</button>
+                        <select id="new-server-version" onchange="onMcVersionChange()"><option disabled selected>Loading...</option></select>
                     </div>
                     <label class="checkbox-label">
-                        <input type="checkbox" id="import-world-snapshots" onchange="loadImportVersions()">
-                        Include snapshots
-                    </label>
-                    <div id="import-download-indicator" class="download-indicator">
-                        <span class="spinner"></span>
-                        <span id="import-status-text"></span>
-                    </div>
-                </div>
-                <div class="new-world" id="new-world-form">
-                    <input type="text" id="new-world-name" placeholder="world-name">
-                    <div class="new-world-row">
-                        <select id="new-world-version" onchange="onMcVersionChange()"><option disabled selected>Loading...</option></select>
-                        <button id="create-btn" onclick="createWorld()" disabled>Create</button>
-                        <button id="cancel-btn" onclick="toggleNewWorld()">Cancel</button>
-                    </div>
-                    <label class="checkbox-label">
-                        <input type="checkbox" id="new-world-snapshots" onchange="loadNewWorldVersions()">
-                        Include snapshots
+                        <input type="checkbox" id="new-server-snapshots" onchange="loadNewServerVersions()">
+                        Include snapshot versions
                     </label>
                     <label>Mod loader</label>
                     <div class="new-world-row">
-                        <select id="new-world-loader" onchange="onLoaderChange()">
+                        <select id="new-server-loader" onchange="onLoaderChange()">
                             <option value="vanilla">Vanilla</option>
                             <option value="forge">Forge</option>
                             <option value="neoforge">NeoForge</option>
@@ -332,236 +304,236 @@
                         </select>
                     </div>
                     <div id="loader-version-row" class="new-world-row" style="display:none">
-                        <select id="new-world-loader-version"><option disabled selected>Select MC version first</option></select>
+                        <select id="new-server-loader-version"><option disabled selected>Select MC version first</option></select>
                     </div>
                     <div class="new-world-row" style="align-items:center">
                         <span style="font-size:0.85rem;color:#555;white-space:nowrap;flex-shrink:0">
-                            Port <span class="help" title="The TCP port players connect to (e.g. :25565). Each world keeps the same port so friends can always reconnect at the same address.">?</span>
+                            Port <span class="help" title="The TCP port players connect to (e.g. :25565). Each server keeps the same port so friends can always reconnect at the same address.">?</span>
                         </span>
-                        <select id="new-world-port"></select>
+                        <select id="new-server-port"></select>
                     </div>
                     <label class="checkbox-label">
                         <input type="checkbox" id="eula-accept" onchange="updateCreateBtn()">
                         I agree to the <a href="https://aka.ms/MinecraftEULA" target="_blank" rel="noopener">Minecraft EULA</a>
                     </label>
+                    <div class="new-world-row">
+                        <button id="create-btn" class="btn-primary" onclick="createServer()" disabled>Create</button>
+                        <button id="cancel-btn" onclick="toggleNewServer()">Cancel</button>
+                    </div>
                     <div id="download-indicator" class="download-indicator">
                         <span class="spinner"></span>
                         <span id="download-status-text"></span>
                     </div>
                 </div>
             </div>
-
-            <div class="field">
-                <div class="row" style="justify-content:space-between;align-items:center">
-                    <label id="mem-mode-label" style="margin:0">Memory (MB)</label>
-                    <button type="button" id="mem-mode-toggle" onclick="toggleJvmMode()" style="font-size:0.8rem">Advanced: JVM args</button>
-                </div>
-                <input type="number" id="memory" value="2048" min="1024" max="16384" step="1024">
-                <textarea id="jvm-args" rows="4" spellcheck="false" placeholder="-Xms16G -Xmx16G&#10;-XX:+UseZGC -XX:+ZGenerational&#10;-XX:+AlwaysPreTouch -XX:+DisableExplicitGC" style="display:none;width:100%;box-sizing:border-box;font-family:monospace;font-size:0.85rem;resize:vertical"></textarea>
+            <div id="server-list" class="server-list">
+                <div class="empty">Loading...</div>
             </div>
-
-            <button id="start-btn" class="btn-primary" onclick="startServer()">Start</button>
         </div>
 
-        <div id="tab-sessions" class="tab-content">
-            <div id="sessions-list"><div class="empty">Loading…</div></div>
+    </div>
+
+    <!-- ── Server page ───────────────────────────────────────────────────── -->
+    <div id="server-view" style="display:none">
+        <div class="detail-header">
+            <button onclick="closeServer()">← Back</button>
+            <span class="detail-title">
+                <span id="server-title"></span>
+                <span id="server-meta" class="server-detail" style="font-weight:400;margin-left:8px"></span>
+            </span>
+            <span id="server-badge" class="badge"></span>
+            <button id="server-stop-btn" class="btn-stop" onclick="stopCurrentServer()" style="display:none">Stop</button>
+            <button id="server-dismiss-btn" onclick="dismissCurrentServer()" style="display:none">Dismiss</button>
         </div>
 
-        <div id="tab-customize" class="tab-content">
-            <div class="field">
-                <label>World</label>
-                <div class="row">
-                    <select id="customize-world" onchange="onCustomizeWorldChange()">
-                        <option disabled selected>Loading…</option>
-                    </select>
-                    <a id="file-browser-link" class="btn-link" target="_blank" rel="noopener noreferrer" style="display:none">Open in File Browser</a>
-                    <a id="mods-folder-link" class="btn-link" target="_blank" rel="noopener noreferrer" style="display:none">Open mods folder</a>
+        <div id="console-section" style="display:none">
+            <div class="stat-bar">
+                <div class="stat-cell">
+                    <div class="stat-label">Save</div>
+                    <div class="stat-value" id="stat-save">—</div>
+                </div>
+                <div class="stat-cell">
+                    <div class="stat-label">Address</div>
+                    <div class="stat-value" id="stat-address" style="font-family:ui-monospace,monospace;font-size:0.85rem">—</div>
+                </div>
+                <div class="stat-cell">
+                    <div class="stat-label">CPU</div>
+                    <div class="stat-value" id="stat-cpu">—</div>
+                </div>
+                <div class="stat-cell">
+                    <div class="stat-label">RAM</div>
+                    <div class="stat-value" id="stat-ram">—</div>
+                </div>
+                <div class="stat-cell">
+                    <div class="stat-label">Uptime</div>
+                    <div class="stat-value" id="stat-uptime">—</div>
                 </div>
             </div>
+            <div id="terminal" class="terminal" style="height:360px"></div>
+            <div class="terminal-input">
+                <input type="text" id="cmd-input" placeholder="Enter command…"
+                       onkeydown="if(event.key==='Enter') sendCommand()">
+                <button id="cmd-send-btn" onclick="sendCommand()">Send</button>
+            </div>
+        </div>
 
-            <div id="customize-body" style="display:none">
-                <!-- Change server jar -->
+        <div class="section">
+            <h2 class="section-title">Saves <span class="section-note">— worlds this server can run; they share its mods and settings</span></h2>
+            <div id="saves-list" class="server-list"><div class="empty">Loading…</div></div>
+            <div class="row" style="margin-top:10px">
+                <input type="text" id="new-save-name" placeholder="new-save-name" onkeydown="if(event.key==='Enter') addSave()">
+                <button onclick="addSave()">+ Add save</button>
+                <button onclick="toggleImportSave()">Import zip</button>
+            </div>
+            <div class="new-world" id="import-save-form">
+                <input type="text" id="import-save-name" placeholder="save-name" oninput="updateImportBtn()">
+                <input type="file" id="import-save-file" accept=".zip" onchange="updateImportBtn()">
+                <div class="new-world-row">
+                    <button id="import-btn" class="btn-primary" onclick="importSave()" disabled>Import</button>
+                    <button onclick="toggleImportSave()">Cancel</button>
+                </div>
+                <div id="import-indicator" class="download-indicator">
+                    <span class="spinner"></span>
+                    <span id="import-status-text"></span>
+                </div>
+            </div>
+        </div>
+
+        <div class="section">
+            <h2 class="section-title">Launch settings</h2>
+            <div class="panel">
                 <div class="field">
-                    <label>Server jar</label>
-                    <div class="row">
-                        <span id="current-jar-label" style="flex:1;padding:7px 10px;border:1px solid #d4d4d4;border-radius:5px;font-size:0.95rem;color:#444;background:#fff"></span>
-                        <button onclick="toggleJarForm()">Change</button>
-                    </div>
-                    <div id="change-jar-form" class="new-world">
-                        <div class="new-world-row">
-                            <select id="jar-version" onchange="onJarMcVersionChange()"><option disabled selected>Loading…</option></select>
-                        </div>
-                        <label class="checkbox-label">
-                            <input type="checkbox" id="jar-snapshots" onchange="loadJarVersions()">
-                            Include snapshots
-                        </label>
-                        <label>Mod loader</label>
-                        <div class="new-world-row">
-                            <select id="jar-loader" onchange="onJarLoaderChange()">
-                                <option value="vanilla">Vanilla</option>
-                                <option value="forge">Forge</option>
-                                <option value="neoforge">NeoForge</option>
-                                <option value="fabric">Fabric</option>
-                            </select>
-                        </div>
-                        <div id="jar-loader-version-row" class="new-world-row" style="display:none">
-                            <select id="jar-loader-version"><option disabled selected>Select MC version first</option></select>
-                        </div>
-                        <div id="jar-download-indicator" class="download-indicator">
-                            <span class="spinner"></span>
-                            <span id="jar-download-status-text"></span>
-                        </div>
-                        <div class="new-world-row">
-                            <button id="jar-apply-btn" class="btn-primary" onclick="applyJarChange()" disabled>Apply</button>
-                            <button onclick="toggleJarForm()">Cancel</button>
-                        </div>
-                    </div>
+                    <label>Memory (MB)</label>
+                    <input type="number" id="ls-mem" min="1024" max="16384" step="1024">
                 </div>
-
-                <!-- Server settings -->
-                <div class="field" style="margin-top:8px">
-                    <label>Server settings <span style="font-size:0.8rem;color:#999;font-weight:400">(takes effect on next start)</span></label>
-                    <div style="background:#f5f5f5;border-radius:7px;padding:14px;box-shadow:0 1px 4px rgba(0,0,0,0.08);display:flex;flex-direction:column;gap:10px">
-                        <div class="field" style="margin-bottom:0">
-                            <label>Message of the Day</label>
-                            <input type="text" id="cfg-motd" placeholder="A Minecraft Server">
-                        </div>
-                        <div style="display:flex;gap:12px">
-                            <div class="field" style="flex:1;margin-bottom:0">
-                                <label>Max players</label>
-                                <input type="number" id="cfg-max-players" min="1" max="1000">
-                            </div>
-                            <div class="field" style="flex:1;margin-bottom:0">
-                                <label>Difficulty</label>
-                                <select id="cfg-difficulty">
-                                    <option value="peaceful">Peaceful</option>
-                                    <option value="easy">Easy</option>
-                                    <option value="normal">Normal</option>
-                                    <option value="hard">Hard</option>
-                                </select>
-                            </div>
-                            <div class="field" style="flex:1;margin-bottom:0">
-                                <label>Game mode</label>
-                                <select id="cfg-gamemode">
-                                    <option value="survival">Survival</option>
-                                    <option value="creative">Creative</option>
-                                    <option value="adventure">Adventure</option>
-                                    <option value="spectator">Spectator</option>
-                                </select>
-                            </div>
-                        </div>
-                        <div style="display:flex;gap:12px">
-                            <div class="field" style="flex:1;margin-bottom:0">
-                                <label>View distance</label>
-                                <input type="number" id="cfg-view-distance" min="2" max="32">
-                            </div>
-                            <div class="field" style="flex:1;margin-bottom:0">
-                                <label>Simulation distance</label>
-                                <input type="number" id="cfg-sim-distance" min="2" max="32">
-                            </div>
-                            <div class="field" style="flex:1;margin-bottom:0">
-                                <label>Spawn protection</label>
-                                <input type="number" id="cfg-spawn-protection" min="0" max="255">
-                            </div>
-                        </div>
-                        <div style="display:flex;gap:16px">
-                            <label class="checkbox-label"><input type="checkbox" id="cfg-pvp"> PvP</label>
-                            <label class="checkbox-label"><input type="checkbox" id="cfg-allow-flight"> Allow flight</label>
-                            <label class="checkbox-label"><input type="checkbox" id="cfg-allow-nether"> Allow nether</label>
-                        </div>
-                        <div>
-                            <button id="cfg-save-btn" class="btn-primary" onclick="saveServerSettings()">Save settings</button>
-                        </div>
-                    </div>
+                <div class="field">
+                    <label>JVM flags</label>
+                    <select id="ls-preset" onchange="onPresetChange()">
+                        <option value="none">Just -Xmx / -Xms from memory</option>
+                        <option value="aikar">Aikar's flags (tuned G1GC, sized from memory)</option>
+                        <option value="custom">Custom JVM args</option>
+                    </select>
                 </div>
+                <div class="field" id="ls-custom-row" style="display:none">
+                    <label>Custom JVM args <span class="help" title="Passed verbatim. If these set -Xmx, the memory field above is ignored.">?</span></label>
+                    <textarea id="ls-jvm" rows="4" spellcheck="false" placeholder="-Xms4G -Xmx4G&#10;-XX:+UseZGC -XX:+ZGenerational&#10;-XX:+AlwaysPreTouch -XX:+DisableExplicitGC" style="font-family:monospace;font-size:0.85rem;resize:vertical"></textarea>
+                </div>
+                <div><button id="ls-save-btn" class="btn-primary" onclick="saveLaunchSettings()">Save launch settings</button></div>
             </div>
         </div>
 
-        <div id="tab-versions" class="tab-content">
-            <div class="field">
-                <label>Available</label>
-                <label class="checkbox-label" style="margin-bottom:6px">
-                    <input type="checkbox" id="available-snapshots" onchange="loadAvailableVersions()">
-                    Include snapshots
+        <div class="section">
+            <h2 class="section-title">Server settings <span class="section-note">— server.properties, takes effect on next start</span></h2>
+            <div class="panel">
+                <div class="field">
+                    <label>Message of the Day</label>
+                    <input type="text" id="cfg-motd" placeholder="A Minecraft Server">
+                </div>
+                <div style="display:flex;gap:12px">
+                    <div class="field" style="flex:1">
+                        <label>Max players</label>
+                        <input type="number" id="cfg-max-players" min="1" max="1000">
+                    </div>
+                    <div class="field" style="flex:1">
+                        <label>Difficulty</label>
+                        <select id="cfg-difficulty">
+                            <option value="peaceful">Peaceful</option>
+                            <option value="easy">Easy</option>
+                            <option value="normal">Normal</option>
+                            <option value="hard">Hard</option>
+                        </select>
+                    </div>
+                    <div class="field" style="flex:1">
+                        <label>Game mode</label>
+                        <select id="cfg-gamemode">
+                            <option value="survival">Survival</option>
+                            <option value="creative">Creative</option>
+                            <option value="adventure">Adventure</option>
+                            <option value="spectator">Spectator</option>
+                        </select>
+                    </div>
+                </div>
+                <div style="display:flex;gap:12px">
+                    <div class="field" style="flex:1">
+                        <label>View distance</label>
+                        <input type="number" id="cfg-view-distance" min="2" max="32">
+                    </div>
+                    <div class="field" style="flex:1">
+                        <label>Simulation distance</label>
+                        <input type="number" id="cfg-sim-distance" min="2" max="32">
+                    </div>
+                    <div class="field" style="flex:1">
+                        <label>Spawn protection</label>
+                        <input type="number" id="cfg-spawn-protection" min="0" max="255">
+                    </div>
+                </div>
+                <div style="display:flex;gap:16px">
+                    <label class="checkbox-label"><input type="checkbox" id="cfg-pvp"> PvP</label>
+                    <label class="checkbox-label"><input type="checkbox" id="cfg-allow-flight"> Allow flight</label>
+                    <label class="checkbox-label"><input type="checkbox" id="cfg-allow-nether"> Allow nether</label>
+                </div>
+                <div><button id="cfg-save-btn" class="btn-primary" onclick="saveServerSettings()">Save server settings</button></div>
+            </div>
+        </div>
+
+        <div class="section">
+            <h2 class="section-title">Version and mod loader</h2>
+            <div class="row">
+                <span id="current-jar-label" style="flex:1;padding:7px 10px;border:1px solid #d4d4d4;border-radius:5px;font-size:0.95rem;color:#444;background:#fff"></span>
+                <button onclick="toggleJarForm()">Change</button>
+                <a id="file-browser-link" class="btn-link" target="_blank" rel="noopener noreferrer">Open in File Browser</a>
+                <a id="mods-folder-link" class="btn-link" target="_blank" rel="noopener noreferrer" style="display:none">Open mods folder</a>
+            </div>
+            <div id="change-jar-form" class="new-world">
+                <div class="new-world-row">
+                    <select id="jar-version" onchange="onJarMcVersionChange()"><option disabled selected>Loading…</option></select>
+                </div>
+                <label class="checkbox-label">
+                    <input type="checkbox" id="jar-snapshots" onchange="loadJarVersions()">
+                    Include snapshot versions
                 </label>
-                <div id="available-tags" class="tag-list tag-list-scroll"><span class="tag-empty">Loading…</span></div>
-            </div>
-            <div class="field">
-                <label>Downloaded server JARs <span class="help" title="The first time a version is used, the JAR is downloaded and cached (~50 MB each). Each world then copies in the corresponding version.">?</span></label>
-                <div id="downloaded-tags" class="tag-list"><span class="tag-empty">Loading…</span></div>
-            </div>
-            <div class="field">
-                <label>Downloaded Java runtimes <span class="help" title="Different versions require different versions of Java, which are downloaded as needed (~90 MB each).">?</span></label>
-                <div id="downloaded-java-tags" class="tag-list"><span class="tag-empty">Loading…</span></div>
-            </div>
-        </div>
-    </div>
-
-    <!-- ── Live server detail view ───────────────────────────────────────── -->
-    <div id="detail-view" style="display:none">
-        <div class="detail-header">
-            <button onclick="closeDetail()">← Back</button>
-            <span class="detail-title">
-                <span id="detail-version"></span> &middot; <span id="detail-world"></span>
-            </span>
-            <span id="detail-badge" class="badge"></span>
-            <button id="detail-stop-btn" class="btn-stop" onclick="stopDetailServer()" style="display:none">Stop</button>
-        </div>
-
-        <div class="stat-bar">
-            <div class="stat-cell">
-                <div class="stat-label">Port</div>
-                <div class="stat-value" id="detail-port">—</div>
-            </div>
-            <div class="stat-cell">
-                <div class="stat-label">CPU</div>
-                <div class="stat-value" id="stat-cpu">—</div>
-            </div>
-            <div class="stat-cell">
-                <div class="stat-label">RAM</div>
-                <div class="stat-value" id="stat-ram">—</div>
-            </div>
-            <div class="stat-cell">
-                <div class="stat-label">Uptime</div>
-                <div class="stat-value" id="stat-uptime">—</div>
-            </div>
-            <div class="stat-cell">
-                <div class="stat-label">PID</div>
-                <div class="stat-value" id="stat-pid">—</div>
+                <label>Mod loader</label>
+                <div class="new-world-row">
+                    <select id="jar-loader" onchange="onJarLoaderChange()">
+                        <option value="vanilla">Vanilla</option>
+                        <option value="forge">Forge</option>
+                        <option value="neoforge">NeoForge</option>
+                        <option value="fabric">Fabric</option>
+                    </select>
+                </div>
+                <div id="jar-loader-version-row" class="new-world-row" style="display:none">
+                    <select id="jar-loader-version"><option disabled selected>Select MC version first</option></select>
+                </div>
+                <div id="jar-download-indicator" class="download-indicator">
+                    <span class="spinner"></span>
+                    <span id="jar-download-status-text"></span>
+                </div>
+                <div class="new-world-row">
+                    <button id="jar-apply-btn" class="btn-primary" onclick="applyJarChange()" disabled>Apply</button>
+                    <button onclick="toggleJarForm()">Cancel</button>
+                </div>
             </div>
         </div>
 
-        <div id="terminal" class="terminal"></div>
-
-        <div class="terminal-input">
-            <input type="text" id="cmd-input" placeholder="Enter command…"
-                   onkeydown="if(event.key==='Enter') sendCommand()">
-            <button id="cmd-send-btn" onclick="sendCommand()">Send</button>
-        </div>
-    </div>
-
-    <!-- ── Past session log viewer ───────────────────────────────────────── -->
-    <div id="session-view" style="display:none">
-        <div class="detail-header">
-            <button onclick="closeSession()">← Back</button>
-            <span class="detail-title">
-                <span id="session-world-name"></span> &middot; Session #<span id="session-num"></span>
-            </span>
-            <span class="badge">Past Session</span>
-        </div>
-
-        <div class="stat-bar">
-            <div class="stat-cell">
-                <div class="stat-label">World</div>
-                <div class="stat-value" id="session-world-display"></div>
-            </div>
-            <div class="stat-cell" style="flex:2">
-                <div class="stat-label">Started</div>
-                <div class="stat-value" id="session-date"></div>
+        <div class="section">
+            <h2 class="section-title">Logs <span class="section-note">— console output of past sessions</span></h2>
+            <div id="logs-list"><div class="empty">Loading…</div></div>
+            <div id="log-viewer" style="display:none;margin-top:10px">
+                <div class="row" style="align-items:center;margin-bottom:6px">
+                    <span id="log-viewer-title" style="flex:1;font-size:0.85rem;color:#555"></span>
+                    <button onclick="closeLog()">Close</button>
+                </div>
+                <div id="log-terminal" class="terminal" style="height:360px"></div>
             </div>
         </div>
 
-        <div id="session-terminal" class="terminal">Loading…</div>
+        <div class="section">
+            <h2 class="section-title">Delete server</h2>
+            <div class="row" style="align-items:center">
+                <span style="flex:1;font-size:0.85rem;color:#666">Removes this server, all of its saves, mods and settings. Cannot be undone.</span>
+                <button id="delete-server-btn" class="btn-danger" onclick="deleteCurrentServer()">Delete server</button>
+            </div>
+        </div>
     </div>
 
     <script src="/app.js"></script>

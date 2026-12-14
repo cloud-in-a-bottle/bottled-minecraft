@@ -1,24 +1,13 @@
 import asyncio
 import os
 import platform
-import re
 import tarfile
 import tempfile
 from pathlib import Path
 
 import httpx
 
-from server.version_data import JAVA_VERSION_TABLE as _JAVA_VERSION_TABLE
-
 _ADOPTIUM_BASE = "https://api.adoptium.net/v3/binary/latest"
-
-
-def required_java_version(data_version: int) -> int:
-    """Return the Java feature version (8, 17, or 21) required for the given Minecraft data version."""
-    for threshold, java_ver in _JAVA_VERSION_TABLE:
-        if data_version >= threshold:
-            return java_ver
-    raise ValueError(f"Minecraft data version {data_version} predates supported range (17w13a / 1.12)")
 
 
 def _adoptium_os_arch() -> tuple[str, str]:
@@ -47,21 +36,6 @@ def _java_bin(java_version: int) -> Path:
                 if candidate.is_file():
                     return candidate.resolve()
     raise FileNotFoundError(f"No Java {java_version} JRE found under {base}")
-
-
-def list_downloaded_java_versions() -> list[int]:
-    base = _jre_base()
-    if not base.exists():
-        return []
-    versions: set[int] = set()
-    for entry in base.iterdir():
-        if not entry.is_dir():
-            continue
-        # Adoptium names Java 9+ "jdk-17.0.9+9-jre" and Java 8 "jdk8u432-b06-jre".
-        m = re.match(r"^jdk-?(\d+)[.u]", entry.name)
-        if m:
-            versions.add(int(m.group(1)))
-    return sorted(versions)
 
 
 def is_java_downloaded(java_version: int) -> bool:
