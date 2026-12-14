@@ -1,6 +1,7 @@
 import asyncio
 import os
 import platform
+import re
 import tarfile
 import tempfile
 from pathlib import Path
@@ -41,7 +42,7 @@ def _java_bin(java_version: int) -> Path:
     if not base.exists():
         raise FileNotFoundError(f"No JREs cached at {base}")
     for entry in sorted(base.iterdir()):
-        if entry.is_dir() and entry.name.startswith(f"jdk-{java_version}."):
+        if entry.is_dir() and entry.name.startswith((f"jdk-{java_version}.", f"jdk{java_version}u")):
             for candidate in entry.rglob("bin/java"):
                 if candidate.is_file():
                     return candidate.resolve()
@@ -54,11 +55,12 @@ def list_downloaded_java_versions() -> list[int]:
         return []
     versions: set[int] = set()
     for entry in base.iterdir():
-        if entry.is_dir() and entry.name.startswith("jdk-"):
-            try:
-                versions.add(int(entry.name[4:].split(".")[0]))
-            except ValueError:
-                pass
+        if not entry.is_dir():
+            continue
+        # Adoptium names Java 9+ "jdk-17.0.9+9-jre" and Java 8 "jdk8u432-b06-jre".
+        m = re.match(r"^jdk-?(\d+)[.u]", entry.name)
+        if m:
+            versions.add(int(m.group(1)))
     return sorted(versions)
 
 
