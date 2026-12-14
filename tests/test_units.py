@@ -14,6 +14,7 @@ import pytest
 from server.datatypes import StartRequest
 from server.datatypes import WorldInfo
 from server.java import required_java_version
+from server.mod_loaders import cleanup_loader_files
 from server.server import MinecraftServer
 from server.state import AppState
 from server.version_data import VERSION_MAP
@@ -429,3 +430,19 @@ class TestRequiredJavaVersion:
     def test_raises_for_version_below_1_12(self) -> None:
         with pytest.raises(ValueError, match="predates supported range"):
             required_java_version(1121)
+
+
+class TestCleanupLoaderFiles:
+    def test_removes_pre_1_17_forge_jars(self, tmp_path: Path) -> None:
+        for name in ("forge-1.16.5-36.2.35.jar", "minecraft_server.1.16.5.jar", "run.sh", "user_jvm_args.txt"):
+            (tmp_path / name).write_bytes(b"")
+        (tmp_path / "libraries").mkdir()
+        (tmp_path / "mods").mkdir()
+        (tmp_path / "world").mkdir()
+        cleanup_loader_files(tmp_path, "forge")
+        assert sorted(p.name for p in tmp_path.iterdir()) == ["mods", "world"]
+
+    def test_vanilla_is_noop(self, tmp_path: Path) -> None:
+        (tmp_path / "forge-1.16.5-36.2.35.jar").write_bytes(b"")
+        cleanup_loader_files(tmp_path, "vanilla")
+        assert (tmp_path / "forge-1.16.5-36.2.35.jar").exists()
