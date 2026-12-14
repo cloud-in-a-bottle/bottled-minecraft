@@ -286,10 +286,9 @@
                 </div>
                 <div class="new-world" id="new-server-form">
                     <input type="text" id="new-server-name" placeholder="server-name">
+                    <label>Minecraft version</label>
                     <div class="new-world-row">
                         <select id="new-server-version" onchange="onMcVersionChange()"><option disabled selected>Loading...</option></select>
-                        <button id="create-btn" class="btn-primary" onclick="createServer()" disabled>Create</button>
-                        <button id="cancel-btn" onclick="toggleNewServer()">Cancel</button>
                     </div>
                     <label class="checkbox-label">
                         <input type="checkbox" id="new-server-snapshots" onchange="loadNewServerVersions()">
@@ -317,6 +316,10 @@
                         <input type="checkbox" id="eula-accept" onchange="updateCreateBtn()">
                         I agree to the <a href="https://aka.ms/MinecraftEULA" target="_blank" rel="noopener">Minecraft EULA</a>
                     </label>
+                    <div class="new-world-row">
+                        <button id="create-btn" class="btn-primary" onclick="createServer()" disabled>Create</button>
+                        <button id="cancel-btn" onclick="toggleNewServer()">Cancel</button>
+                    </div>
                     <div id="download-indicator" class="download-indicator">
                         <span class="spinner"></span>
                         <span id="download-status-text"></span>
