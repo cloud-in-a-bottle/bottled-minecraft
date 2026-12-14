@@ -1,11 +1,11 @@
 import attr
 
 
-# Minecraft versions are identified by their integer data version wherever possible, not the "1.21.5" string.
+# Minecraft versions are identified by Mojang's version id, e.g. "1.21.5" or "26w14a".
 @attr.s(auto_attribs=True, frozen=True)
 class ServerInfo:
     name: str
-    version: int
+    version: str
     port: int
     mod_loader: str = "vanilla"
     mod_loader_version: str = ""
@@ -18,7 +18,7 @@ class ServerInfo:
 @attr.s(auto_attribs=True, frozen=True)
 class CreateServerRequest:
     name: str
-    version: int
+    version: str
     port: int = 0  # 0 picks the next free port
     mod_loader: str = "vanilla"
     mod_loader_version: str = ""
@@ -49,6 +49,15 @@ class StartRequest:
     save: str
 
 
+# Mojang's metadata for one version: where its server JAR is and which Java it needs.
+@attr.s(auto_attribs=True, frozen=True)
+class VersionMeta:
+    name: str
+    jar_url: str
+    jar_sha1: str
+    java_version: int
+
+
 @attr.s(auto_attribs=True, frozen=True)
 class JavaRequirement:
     java_version: int
@@ -60,7 +69,7 @@ class RunningState:
     session_id: int
     server: str
     save: str
-    version: int
+    version: str
     port: int
     memory_mb: int
     running: bool
@@ -74,7 +83,7 @@ class CommandRequest:
 
 @attr.s(auto_attribs=True, frozen=True)
 class JarUpdate:
-    version: int
+    version: str
     mod_loader: str
     mod_loader_version: str
 

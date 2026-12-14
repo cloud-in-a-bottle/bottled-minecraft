@@ -7,17 +7,7 @@ from pathlib import Path
 
 import httpx
 
-from server.version_data import JAVA_VERSION_TABLE as _JAVA_VERSION_TABLE
-
 _ADOPTIUM_BASE = "https://api.adoptium.net/v3/binary/latest"
-
-
-def required_java_version(data_version: int) -> int:
-    """Return the Java feature version (8, 17, or 21) required for the given Minecraft data version."""
-    for threshold, java_ver in _JAVA_VERSION_TABLE:
-        if data_version >= threshold:
-            return java_ver
-    raise ValueError(f"Minecraft data version {data_version} predates supported range (17w13a / 1.12)")
 
 
 def _adoptium_os_arch() -> tuple[str, str]:

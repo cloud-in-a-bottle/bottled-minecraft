@@ -18,7 +18,7 @@ from litestar.types import Scope
 from litestar.types import Send
 from loguru import logger
 
-from server.migrate import migrate_data_layout
+from server.migrate import run_migrations
 from server.routes.pages import app_js
 from server.routes.pages import index
 from server.routes.running import api_running
@@ -47,7 +47,6 @@ from server.routes.versions import api_downloaded_versions
 from server.routes.versions import api_java_required
 from server.routes.versions import api_modloader_versions
 from server.routes.versions import api_versions
-from server.routes.versions import api_versions_map
 from server.state import AppState
 
 
@@ -56,7 +55,7 @@ def provide_app_state(state: State) -> AppState:
 
 
 async def startup(app: Litestar) -> None:
-    migrate_data_layout()
+    run_migrations()
     app.state.app = AppState()
 
 
@@ -114,7 +113,6 @@ app = Litestar(
         index,
         app_js,
         api_versions,
-        api_versions_map,
         api_downloaded_versions,
         api_modloader_versions,
         api_java_required,

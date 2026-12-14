@@ -3,19 +3,18 @@ import re
 import shutil
 from pathlib import Path
 
-import attr
+from loguru import logger
 
 from server.datatypes import CreateServerRequest
 from server.datatypes import LaunchSettings
 from server.datatypes import ServerInfo
 from server.db import db
 from server.jvm import FLAGS_PRESETS
-from server.versions import read_jar_data_version
 
 MINECRAFT_PORTS: tuple[int, ...] = tuple(range(25565, 25570))
 _SERVER_NAME_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_\- ]*$")
 _SELECT = (
-    "SELECT name, version, port, mod_loader, mod_loader_version, memory_mb, jvm_args, flags_preset, last_save "
+    "SELECT name, mc_version, port, mod_loader, mod_loader_version, memory_mb, jvm_args, flags_preset, last_save "
     "FROM servers"
 )
 
@@ -46,7 +45,7 @@ def assign_port(used_ports: set[int]) -> int:
 def _row_to_info(row: tuple[object, ...]) -> ServerInfo:
     return ServerInfo(
         name=str(row[0]),
-        version=int(str(row[1])),
+        version=str(row[1]),
         port=int(str(row[2])),
         mod_loader=str(row[3]),
         mod_loader_version=str(row[4]),
@@ -66,12 +65,10 @@ def get_server(name: str) -> ServerInfo | None:
     if row is None:
         return None
     info = _row_to_info(row)
-    if info.version == 0:
-        # Rows from before versions were recorded: read it from the JAR that used to be copied into the directory.
-        jars = list(server_dir(name).glob("*.jar"))
-        if not jars:
-            return None
-        info = attr.evolve(info, version=read_jar_data_version(jars[0]))
+    if not info.version:
+        # migrate_version_names() could not work out which version this old row is; see the startup log.
+        logger.warning("Server {!r} has no recorded Minecraft version; ignoring it", name)
+        return None
     return info
 
 
@@ -103,17 +100,17 @@ def create_server(req: CreateServerRequest, port: int) -> None:
         (d / "mods").mkdir(exist_ok=True)
     with db() as conn:
         conn.execute(
-            "INSERT INTO servers (name, port, version, mod_loader, mod_loader_version) VALUES (?, ?, ?, ?, ?) "
-            "ON CONFLICT(name) DO UPDATE SET port=excluded.port, version=excluded.version, "
+            "INSERT INTO servers (name, port, mc_version, mod_loader, mod_loader_version) VALUES (?, ?, ?, ?, ?) "
+            "ON CONFLICT(name) DO UPDATE SET port=excluded.port, mc_version=excluded.mc_version, "
             "mod_loader=excluded.mod_loader, mod_loader_version=excluded.mod_loader_version",
             (req.name, port, req.version, req.mod_loader, req.mod_loader_version),
         )
 
 
-def update_server_jar(name: str, version: int, mod_loader: str, mod_loader_version: str) -> None:
+def update_server_jar(name: str, version: str, mod_loader: str, mod_loader_version: str) -> None:
     with db() as conn:
         cur = conn.execute(
-            "UPDATE servers SET version = ?, mod_loader = ?, mod_loader_version = ? WHERE name = ?",
+            "UPDATE servers SET mc_version = ?, mod_loader = ?, mod_loader_version = ? WHERE name = ?",
             (version, mod_loader, mod_loader_version, name),
         )
     if cur.rowcount == 0:

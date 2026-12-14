@@ -1,5 +1,3 @@
-let versionMap = {};        // MC version string → data version int
-let reverseVersionMap = {}; // data version int → MC version string
 let downloadedVersions = new Set();
 let servers = [];           // configured servers, from /api/servers
 let running = [];           // live and recently-finished processes, from /api/running (kept fresh over SSE)
@@ -65,9 +63,8 @@ function joinAddress(port) {
 }
 
 function versionLabel(s) {
-    const v = reverseVersionMap[s.version] || String(s.version);
     const loader = s.mod_loader && s.mod_loader !== 'vanilla' ? ` · ${s.mod_loader} ${s.mod_loader_version}` : '';
-    return v + loader;
+    return s.version + loader;
 }
 
 function loaderDisplayName(loader) {
@@ -94,15 +91,6 @@ function liveFor(name) {
 }
 
 // ── Versions ───────────────────────────────────────────────────────
-
-async function loadVersionMap() {
-    const r = await fetch('/api/versions/map');
-    if (!r.ok) return;
-    versionMap = await r.json();
-    for (const [str, int] of Object.entries(versionMap)) {
-        reverseVersionMap[int] = str;
-    }
-}
 
 // Which server JARs are cached, so the create form can say what it is about to download.
 async function loadDownloadedVersions() {
@@ -323,9 +311,6 @@ async function createServer() {
     if (loader !== 'vanilla' && !loaderVersion) return;
     clearError();
 
-    const versionInt = versionMap[version];
-    if (versionInt === undefined) { showError(`Version "${version}" is not in the supported version map.`); return; }
-
     const downloadParts = [];
     if (!downloadedVersions.has(version)) downloadParts.push(version);
     const javaR = await fetch(`/api/java/required?mc_version=${encodeURIComponent(version)}`);
@@ -345,7 +330,7 @@ async function createServer() {
     createBtn.disabled = true;
     cancelBtn.disabled = true;
 
-    const r = await postJson('/api/servers', {name, version: versionInt, port, mod_loader: loader, mod_loader_version: loaderVersion});
+    const r = await postJson('/api/servers', {name, version, port, mod_loader: loader, mod_loader_version: loaderVersion});
 
     indicator.classList.remove('visible');
     createBtn.disabled = false;
@@ -754,8 +739,6 @@ async function applyJarChange() {
     const loader = document.getElementById('jar-loader').value;
     const loaderVersion = loader !== 'vanilla' ? document.getElementById('jar-loader-version').value : '';
     if (!mcVersion || (loader !== 'vanilla' && !loaderVersion)) return;
-    const versionInt = versionMap[mcVersion];
-    if (versionInt === undefined) { showError(`Version "${mcVersion}" not in version map.`); return; }
     clearError();
 
     const indicator = document.getElementById('jar-download-indicator');
@@ -767,7 +750,7 @@ async function applyJarChange() {
     applyBtn.disabled = true;
 
     const r = await postJson(serverUrl(currentServer.name, '/jar'),
-        {version: versionInt, mod_loader: loader, mod_loader_version: loaderVersion});
+        {version: mcVersion, mod_loader: loader, mod_loader_version: loaderVersion});
     indicator.classList.remove('visible');
     applyBtn.disabled = false;
     if (!r.ok) { showError(await apiErrorDetail(r)); return; }
@@ -818,7 +801,7 @@ function closeLog() {
 
 // ── Init ───────────────────────────────────────────────────────────
 
-loadVersionMap().then(() => Promise.all([loadServers(), refreshRunning()]));
+loadServers().then(refreshRunning);
 loadNewServerVersions();
 loadDownloadedVersions();
 

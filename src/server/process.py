@@ -12,7 +12,6 @@ from server.datatypes import RunningState
 from server.datatypes import ServerInfo
 from server.datatypes import ServerPerfStats
 from server.java import ensure_java
-from server.java import required_java_version
 from server.jvm import heap_flags
 from server.mod_loaders import ensure_loader
 from server.mod_loaders import get_launch_cmd
@@ -21,7 +20,6 @@ from server.servers import server_dir
 from server.sessions import allocate_session_id
 from server.sessions import session_log_path
 from server.versions import ensure_version
-from server.versions import get_version_string
 from server.versions import version_jar_path
 
 
@@ -45,8 +43,8 @@ class ServerProcess:
         server = self._server
         work_dir = server_dir(server.name).resolve()
 
-        await ensure_version(server.version)
-        java_bin = await ensure_java(required_java_version(server.version))
+        meta = await ensure_version(server.version)
+        java_bin = await ensure_java(meta.java_version)
 
         write_properties(server.name, {"server-port": str(server.port), "level-name": self._save})
 
@@ -62,11 +60,10 @@ class ServerProcess:
             ]
             proc_env = None
         else:
-            mc_version = get_version_string(server.version)
-            await ensure_loader(work_dir, mc_version, server.mod_loader, server.mod_loader_version, java_bin)
+            await ensure_loader(work_dir, server.version, server.mod_loader, server.mod_loader_version, java_bin)
             cmd, extra_env = get_launch_cmd(
                 work_dir,
-                mc_version,
+                server.version,
                 server.mod_loader,
                 server.mod_loader_version,
                 server.memory_mb,

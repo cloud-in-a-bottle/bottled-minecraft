@@ -11,6 +11,8 @@ _SERVER_COLUMNS = [
     ("jvm_args", "TEXT NOT NULL DEFAULT ''"),
     ("flags_preset", "TEXT NOT NULL DEFAULT 'none'"),
     ("last_save", "TEXT NOT NULL DEFAULT ''"),
+    # Mojang version id. The older integer `version` column is only read to fill this in on startup.
+    ("mc_version", "TEXT NOT NULL DEFAULT ''"),
 ]
 
 
