@@ -13,19 +13,20 @@ def test_health_endpoint(stack: OpenhostStack) -> None:
 def test_home_page_renders(stack: OpenhostStack, page: Page) -> None:
     stack.playwright_login(page)
     page.goto(stack.url)
-    expect(page.get_by_role("heading", name="Minecraft Server")).to_be_visible()
+    expect(page.get_by_role("heading", name="Minecraft Servers")).to_be_visible()
+    expect(page.get_by_role("button", name="+ New server")).to_be_visible()
 
 
-def test_api_worlds_returns_list(stack: OpenhostStack) -> None:
-    response = stack.owner_session.get(f"{stack.url}/api/worlds")
-    assert response.status_code == 200
-    worlds = response.json()
-    assert isinstance(worlds, list)
-    assert all("name" in w and "version" in w for w in worlds)
-
-
-def test_api_servers_empty_on_startup(stack: OpenhostStack) -> None:
+def test_api_servers_returns_list(stack: OpenhostStack) -> None:
     response = stack.owner_session.get(f"{stack.url}/api/servers")
+    assert response.status_code == 200
+    servers = response.json()
+    assert isinstance(servers, list)
+    assert all("name" in s and "version" in s and "port" in s for s in servers)
+
+
+def test_api_running_empty_on_startup(stack: OpenhostStack) -> None:
+    response = stack.owner_session.get(f"{stack.url}/api/running")
     assert response.status_code == 200
     assert response.json() == []
 
@@ -39,14 +40,16 @@ def test_api_versions_returns_list(stack: OpenhostStack) -> None:
     assert all(isinstance(v, str) for v in versions)
 
 
-def test_start_nonexistent_world_fails(stack: OpenhostStack) -> None:
-    response = stack.owner_session.post(
-        f"{stack.url}/api/server/start",
-        json={"world": "no-such-world", "memory_mb": 2048},
-    )
-    assert response.status_code >= 400
+def test_start_nonexistent_server_fails(stack: OpenhostStack) -> None:
+    response = stack.owner_session.post(f"{stack.url}/api/servers/no-such-server/start", json={"save": "world"})
+    assert response.status_code == 404
 
 
-def test_stop_nonexistent_server_fails(stack: OpenhostStack) -> None:
-    response = stack.owner_session.post(f"{stack.url}/api/server/stop?session_id=9999")
-    assert response.status_code >= 400
+def test_saves_of_nonexistent_server_fails(stack: OpenhostStack) -> None:
+    response = stack.owner_session.get(f"{stack.url}/api/servers/no-such-server/saves")
+    assert response.status_code == 404
+
+
+def test_stop_nonexistent_session_fails(stack: OpenhostStack) -> None:
+    response = stack.owner_session.post(f"{stack.url}/api/running/9999/stop")
+    assert response.status_code == 404

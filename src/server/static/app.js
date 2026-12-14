@@ -1,14 +1,17 @@
-let downloadedVersions = new Set();
-let usedPorts = new Set();
-let detailSessionId = null;
-let detailPollTimer = null;
-let detailLineCount = 0;
 let versionMap = {};        // MC version string → data version int
 let reverseVersionMap = {}; // data version int → MC version string
-let lastServersJson = null;
+let downloadedVersions = new Set();
+let servers = [];           // configured servers, from /api/servers
+let running = [];           // live and recently-finished processes, from /api/running (kept fresh over SSE)
+let saves = [];             // saves of the server shown in the server page
+let currentServer = null;   // the server shown in the server page, or null on the main view
+let consoleSessionId = null;
+let consolePollTimer = null;
+let consoleLineCount = 0;
 let sessionsLoaded = false;
 
 const MINECRAFT_PORTS = [25565, 25566, 25567, 25568, 25569];
+const LIVE_STATUSES = ['running', 'stopping', 'saving'];
 
 // ── Utilities ──────────────────────────────────────────────────────
 
@@ -38,6 +41,10 @@ function escapeHtml(s) {
 // Wrap a JS value for safe embedding inside a double-quoted HTML attribute.
 function jsAttr(v) { return escapeHtml(JSON.stringify(v)); }
 
+function postJson(url, body, method = 'POST') {
+    return fetch(url, {method, headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+}
+
 function fmtUptime(s) {
     const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = Math.floor(s % 60);
     if (h > 0) return `${h}h ${m}m`;
@@ -57,6 +64,35 @@ function joinAddress(port) {
     return port === 25565 ? host : `${host}:${port}`;
 }
 
+function versionLabel(s) {
+    const v = reverseVersionMap[s.version] || String(s.version);
+    const loader = s.mod_loader && s.mod_loader !== 'vanilla' ? ` · ${s.mod_loader} ${s.mod_loader_version}` : '';
+    return v + loader;
+}
+
+function loaderDisplayName(loader) {
+    return loader === 'neoforge' ? 'NeoForge' : loader.charAt(0).toUpperCase() + loader.slice(1);
+}
+
+function serverUrl(name, suffix = '') {
+    return `/api/servers/${encodeURIComponent(name)}${suffix}`;
+}
+
+function filestashUrl(name) {
+    const parts = window.location.hostname.split('.');
+    return `https://filestash.${parts.slice(1).join('.')}/files/app_data/${parts[0]}/servers/${encodeURIComponent(name)}/`;
+}
+
+// The process entry for a server: the live one if any, else a crashed or just-finished one still on display.
+function sessionFor(name) {
+    return running.find(r => r.server === name && LIVE_STATUSES.includes(r.status))
+        || running.find(r => r.server === name);
+}
+
+function liveFor(name) {
+    return running.find(r => r.server === name && LIVE_STATUSES.includes(r.status));
+}
+
 // ── Tabs ───────────────────────────────────────────────────────────
 
 function switchTab(name) {
@@ -68,12 +104,9 @@ function switchTab(name) {
         sessionsLoaded = true;
         loadSessions();
     }
-    if (name === 'customize') {
-        loadCustomizeWorlds();
-    }
 }
 
-// ── Version / world loaders ────────────────────────────────────────
+// ── Versions ───────────────────────────────────────────────────────
 
 async function loadVersionMap() {
     const r = await fetch('/api/versions/map');
@@ -82,67 +115,6 @@ async function loadVersionMap() {
     for (const [str, int] of Object.entries(versionMap)) {
         reverseVersionMap[int] = str;
     }
-}
-
-async function loadNewWorldVersions() {
-    const snapshots = document.getElementById('new-world-snapshots').checked;
-    const r = await fetch(`/api/versions?snapshots=${snapshots}`);
-    if (!r.ok) {
-        showError(await apiErrorDetail(r));
-        document.getElementById('new-world-version').innerHTML = '<option disabled selected>Unavailable</option>';
-        return;
-    }
-    const versions = await r.json();
-    document.getElementById('new-world-version').innerHTML =
-        versions.map(v => `<option value="${v}">${v}</option>`).join('');
-    if (document.getElementById('new-world-loader').value !== 'vanilla') {
-        await loadLoaderVersions();
-    }
-}
-
-function onMcVersionChange() {
-    if (document.getElementById('new-world-loader').value !== 'vanilla') {
-        loadLoaderVersions();
-    }
-}
-
-async function onLoaderChange() {
-    const loader = document.getElementById('new-world-loader').value;
-    const versionRow = document.getElementById('loader-version-row');
-    if (loader === 'vanilla') {
-        versionRow.style.display = 'none';
-        updateCreateBtn();
-        return;
-    }
-    versionRow.style.display = '';
-    await loadLoaderVersions();
-}
-
-async function loadLoaderVersions() {
-    const loader = document.getElementById('new-world-loader').value;
-    if (loader === 'vanilla') return;
-    const mcVersion = document.getElementById('new-world-version').value;
-    const sel = document.getElementById('new-world-loader-version');
-    if (!mcVersion || document.getElementById('new-world-version').selectedIndex < 0) {
-        sel.innerHTML = '<option disabled selected>Select MC version first</option>';
-        updateCreateBtn();
-        return;
-    }
-    sel.innerHTML = '<option disabled selected>Loading…</option>';
-    updateCreateBtn();
-    const r = await fetch(`/api/modloader/versions?loader=${encodeURIComponent(loader)}&mc_version=${encodeURIComponent(mcVersion)}`);
-    if (!r.ok) {
-        sel.innerHTML = '<option disabled selected>Error loading versions</option>';
-        updateCreateBtn();
-        return;
-    }
-    const versions = await r.json();
-    if (!versions.length) {
-        sel.innerHTML = '<option disabled selected>Not available for this MC version</option>';
-    } else {
-        sel.innerHTML = versions.map(v => `<option value="${v}">${v}</option>`).join('');
-    }
-    updateCreateBtn();
 }
 
 async function loadAvailableVersions() {
@@ -181,170 +153,106 @@ async function loadDownloadedJavaVersions() {
         : '<span class="tag-empty">None downloaded yet</span>';
 }
 
-async function loadWorlds() {
-    const worlds = await fetch('/api/worlds').then(r => r.json());
-    usedPorts = new Set(worlds.map(w => w.port).filter(p => p > 0));
-    const sel = document.getElementById('world');
-    const startBtn = document.getElementById('start-btn');
-    if (worlds.length) {
-        sel.innerHTML = worlds.map(w => {
-            const loaderStr = w.mod_loader && w.mod_loader !== 'vanilla'
-                ? ` · ${escapeHtml(w.mod_loader)} ${escapeHtml(w.mod_loader_version)}`
-                : '';
-            return `<option value="${w.name}">${w.name} (${escapeHtml(reverseVersionMap[w.version] || String(w.version))}${loaderStr} · port ${w.port})</option>`;
-        }).join('');
-        sel.classList.remove('empty');
-        startBtn.disabled = false;
-    } else {
-        sel.innerHTML = '<option disabled selected>No worlds yet</option>';
-        sel.classList.add('empty');
-        startBtn.disabled = true;
-    }
-}
-
-// ── Past sessions ──────────────────────────────────────────────────
-
-async function loadSessions() {
-    const r = await fetch('/api/sessions');
-    if (!r.ok) return;
-    const worlds = await r.json();
-    const container = document.getElementById('sessions-list');
-    if (!worlds.length) {
-        container.innerHTML = '<div class="empty">No past sessions.</div>';
-        return;
-    }
-    container.innerHTML = worlds.map(ws => `
-        <div class="sessions-world">
-            <div class="sessions-world-name">${escapeHtml(ws.world)}</div>
-            ${ws.sessions.map(s => `
-                <div class="session-row">
-                    <span class="session-label">
-                        #${s.session_id} &nbsp;·&nbsp; ${escapeHtml(formatSessionDate(s.started_at))}
-                    </span>
-                    <button onclick="openSessionLog(${jsAttr(ws.world)}, ${s.session_id}, ${jsAttr(s.started_at)})">View</button>
-                </div>
-            `).join('')}
-        </div>
-    `).join('');
-}
-
-async function openSessionLog(world, sessionId, startedAt) {
-    document.getElementById('session-world-name').textContent = world;
-    document.getElementById('session-world-display').textContent = world;
-    document.getElementById('session-num').textContent = sessionId;
-    document.getElementById('session-date').textContent = formatSessionDate(startedAt);
-    document.getElementById('session-terminal').textContent = 'Loading…';
-    document.getElementById('main-view').style.display = 'none';
-    document.getElementById('session-view').style.display = '';
-
-    const r = await fetch(`/api/sessions/log?world=${encodeURIComponent(world)}&session_id=${sessionId}`);
-    const t = document.getElementById('session-terminal');
+// Fill a <select> with Minecraft versions, then (for modded) the matching loader versions.
+async function fillVersionSelect(sel, snapshots) {
+    const r = await fetch(`/api/versions?snapshots=${snapshots}`);
     if (!r.ok) {
-        t.textContent = await apiErrorDetail(r);
+        showError(await apiErrorDetail(r));
+        sel.innerHTML = '<option disabled selected>Unavailable</option>';
+        return false;
+    }
+    const versions = await r.json();
+    sel.innerHTML = versions.map(v => `<option value="${v}">${v}</option>`).join('');
+    return true;
+}
+
+async function fillLoaderVersionSelect(sel, loader, mcVersion) {
+    if (!mcVersion) {
+        sel.innerHTML = '<option disabled selected>Select MC version first</option>';
         return;
     }
-    const lines = await r.json();
-    t.textContent = lines.join('\n');
-    t.scrollTop = t.scrollHeight;
-}
-
-function closeSession() {
-    document.getElementById('session-view').style.display = 'none';
-    document.getElementById('main-view').style.display = '';
-}
-
-// ── New world form ─────────────────────────────────────────────────
-
-function populatePortSelect() {
-    const available = MINECRAFT_PORTS.filter(p => !usedPorts.has(p));
-    const sel = document.getElementById('new-world-port');
-    if (!available.length) {
-        sel.innerHTML = '<option disabled selected value="">No ports available</option>';
-    } else {
-        sel.innerHTML = available.map(p => `<option value="${p}">${p}</option>`).join('');
+    sel.innerHTML = '<option disabled selected>Loading…</option>';
+    const r = await fetch(`/api/modloader/versions?loader=${encodeURIComponent(loader)}&mc_version=${encodeURIComponent(mcVersion)}`);
+    if (!r.ok) {
+        sel.innerHTML = '<option disabled selected>Error loading versions</option>';
+        return;
     }
-    updateCreateBtn();
+    const versions = await r.json();
+    sel.innerHTML = versions.length
+        ? versions.map(v => `<option value="${v}">${v}</option>`).join('')
+        : '<option disabled selected>Not available for this MC version</option>';
 }
 
-function updateCreateBtn() {
-    const portSel = document.getElementById('new-world-port');
-    const loader = document.getElementById('new-world-loader').value;
-    const loaderVerSel = document.getElementById('new-world-loader-version');
-    const loaderVerOk = loader === 'vanilla' ||
-        (loaderVerSel.value && !loaderVerSel.options[loaderVerSel.selectedIndex]?.disabled);
-    document.getElementById('create-btn').disabled =
-        !document.getElementById('eula-accept').checked || !portSel.value || !loaderVerOk;
-}
-
-function toggleNewWorld() {
-    const form = document.getElementById('new-world-form');
-    const open = form.classList.toggle('open');
-    if (open) {
-        populatePortSelect();
-        document.getElementById('new-world-name').focus();
-    } else {
-        document.getElementById('new-world-name').value = '';
-        document.getElementById('eula-accept').checked = false;
-        document.getElementById('new-world-loader').value = 'vanilla';
-        document.getElementById('loader-version-row').style.display = 'none';
-        updateCreateBtn();
-    }
-}
-
-async function createWorld() {
-    const name = document.getElementById('new-world-name').value.trim();
-    const version = document.getElementById('new-world-version').value;
-    const port = parseInt(document.getElementById('new-world-port').value);
-    const loader = document.getElementById('new-world-loader').value;
-    const loaderVersion = loader !== 'vanilla' ? document.getElementById('new-world-loader-version').value : '';
-    if (!name || !version || !port || !document.getElementById('eula-accept').checked) return;
-    if (loader !== 'vanilla' && !loaderVersion) return;
-    clearError();
-
-    const versionInt = versionMap[version];
-    if (versionInt === undefined) { showError(`Version "${version}" is not in the supported version map.`); return; }
-
-    const downloadParts = [];
-    if (!downloadedVersions.has(version)) downloadParts.push(version);
-    const javaR = await fetch(`/api/java/required?mc_version=${encodeURIComponent(version)}`);
-    if (javaR.ok) {
-        const j = await javaR.json();
-        if (!j.downloaded) downloadParts.push(`Java ${j.java_version}`);
-    }
-    if (loader !== 'vanilla') {
-        const loaderLabel = loader === 'neoforge' ? 'NeoForge' : loader.charAt(0).toUpperCase() + loader.slice(1);
-        downloadParts.push(`${loaderLabel} ${loaderVersion}`);
-    }
-
-    const indicator = document.getElementById('download-indicator');
-    const statusText = document.getElementById('download-status-text');
-    const createBtn = document.getElementById('create-btn');
-    const cancelBtn = document.getElementById('cancel-btn');
-
-    indicator.classList.add('visible');
-    statusText.textContent = downloadParts.length
-        ? `Downloading ${downloadParts.join(', ')}… (this may take a few minutes)`
-        : 'Creating world…';
-    createBtn.disabled = true;
-    cancelBtn.disabled = true;
-
-    const r = await fetch('/api/worlds', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({name, version: versionInt, port, mod_loader: loader, mod_loader_version: loaderVersion}),
-    });
-
-    indicator.classList.remove('visible');
-    createBtn.disabled = false;
-    cancelBtn.disabled = false;
-
-    if (!r.ok) { showError(await apiErrorDetail(r)); return; }
-    toggleNewWorld();
-    await Promise.all([loadWorlds(), loadDownloadedVersions(), loadDownloadedJavaVersions()]);
-    document.getElementById('world').value = name;
+function selectHasValue(sel) {
+    return Boolean(sel.value) && !sel.options[sel.selectedIndex]?.disabled;
 }
 
 // ── Server list ────────────────────────────────────────────────────
+
+async function loadServers() {
+    const r = await fetch('/api/servers');
+    if (!r.ok) { showError(await apiErrorDetail(r)); return; }
+    servers = await r.json();
+    renderServerList();
+    if (currentServer) {
+        const updated = servers.find(s => s.name === currentServer.name);
+        if (updated) { currentServer = updated; renderServerHeader(); }
+    }
+}
+
+async function refreshRunning() {
+    const r = await fetch('/api/running');
+    if (!r.ok) return;
+    running = await r.json();
+    renderServerList();
+    updateServerView();
+}
+
+function renderServerList() {
+    const list = document.getElementById('server-list');
+    if (!servers.length) {
+        list.innerHTML = '<div class="empty">No servers yet. Create one with “+ New server”.</div>';
+        return;
+    }
+    list.innerHTML = servers.map(renderServerCard).join('');
+}
+
+function statusBadge(status) {
+    const labels = {running: 'Running', stopping: 'Stopping…', saving: 'Saving…', saved: 'Stopped', crashed: 'Crashed'};
+    const cls = status === 'running' ? 'badge running' : status === 'crashed' ? 'badge crashed' : 'badge';
+    return `<span class="${cls}">${labels[status] || 'Stopped'}</span>`;
+}
+
+function renderServerCard(s) {
+    const r = sessionFor(s.name);
+    const status = r ? r.status : 'stopped';
+    const cardClass = status === 'running' ? ' running' : status === 'crashed' ? ' crashed' : '';
+    const n = jsAttr(s.name);
+    let detail = `${escapeHtml(versionLabel(s))} &middot; port ${s.port}`;
+    if (r) detail += ` &middot; save <b>${escapeHtml(r.save)}</b> &middot; session #${r.session_id}`;
+    const join = status === 'running' ? `
+        <div style="display:flex;align-items:center;gap:6px">
+            <span class="server-join">join at: ${escapeHtml(joinAddress(s.port))}</span>
+            <button onclick="event.stopPropagation(); copyAddress(this, ${s.port})" style="padding:2px 7px;font-size:0.75rem">Copy</button>
+        </div>` : '';
+    let actions = '';
+    if (status === 'running') actions = `<button class="btn-stop" onclick="event.stopPropagation(); stopSession(${r.session_id})">Stop</button>`;
+    else if (status === 'crashed') actions = `<button onclick="event.stopPropagation(); dismissSession(${r.session_id})">Dismiss</button>`;
+    else if (LIVE_STATUSES.includes(status)) actions = '<span class="spinner"></span>';
+    return `
+    <div class="server-card clickable${cardClass}" onclick="openServer(${n})">
+        <div class="server-meta">
+            <div class="server-title">${escapeHtml(s.name)}</div>
+            <div class="server-detail">${detail}</div>
+            ${join}
+        </div>
+        <div style="display:flex;align-items:center;gap:8px">
+            ${statusBadge(status)}
+            ${actions}
+            <button onclick="event.stopPropagation(); openServer(${n})">Open</button>
+        </div>
+    </div>`;
+}
 
 function _fallbackCopy(text) {
     const el = document.createElement('textarea');
@@ -370,481 +278,435 @@ function copyAddress(btn, port) {
     }
 }
 
-function renderServerCard(s) {
-    const versionStr = reverseVersionMap[s.version] || String(s.version);
-    if (s.status === 'running') {
-        return `
-        <div class="server-card running">
-            <div class="server-meta">
-                <div class="server-title">${escapeHtml(versionStr)} &middot; ${escapeHtml(s.world)}</div>
-                <div class="server-detail">${s.memory_mb} MB &nbsp;&middot;&nbsp; port ${s.port} &nbsp;&middot;&nbsp; Session #${s.session_id}</div>
-                <div style="display:flex;align-items:center;gap:6px">
-                    <span class="server-join">join at: ${escapeHtml(joinAddress(s.port))}</span>
-                    <button onclick="copyAddress(this, ${s.port})" style="padding:2px 7px;font-size:0.75rem">Copy</button>
-                </div>
-            </div>
-            <div style="display:flex;align-items:center;gap:8px">
-                <span class="badge running">Running</span>
-                <button onclick="openDetail(${s.session_id}, ${jsAttr(versionStr)}, ${jsAttr(s.world)}, ${s.port})">View</button>
-                <button class="btn-stop" onclick="stopServer(${s.session_id})">Stop</button>
-            </div>
-        </div>`;
-    }
-    if (s.status === 'crashed') {
-        return `
-        <div class="server-card crashed">
-            <div class="server-meta">
-                <div class="server-title">${escapeHtml(versionStr)} &middot; ${escapeHtml(s.world)}</div>
-                <div class="server-detail">${s.memory_mb} MB &nbsp;&middot;&nbsp; port ${s.port} &nbsp;&middot;&nbsp; Session #${s.session_id}</div>
-            </div>
-            <div style="display:flex;align-items:center;gap:8px">
-                <span class="badge crashed">Crashed</span>
-                <button onclick="openDetail(${s.session_id}, ${jsAttr(versionStr)}, ${jsAttr(s.world)}, ${s.port}, 'crashed')">View</button>
-                <button onclick="dismissServer(${s.session_id})">Dismiss</button>
-            </div>
-        </div>`;
-    }
-    const labels = {stopping: 'Stopping…', saving: 'Saving session…', saved: 'Session saved'};
-    const label = labels[s.status] || s.status;
-    return `
-    <div class="server-card">
-        <div class="server-meta">
-            <div class="server-title">${escapeHtml(versionStr)} &middot; ${escapeHtml(s.world)}</div>
-            <div class="server-detail">${s.memory_mb} MB &nbsp;&middot;&nbsp; port ${s.port} &nbsp;&middot;&nbsp; Session #${s.session_id}</div>
-        </div>
-        <div style="display:flex;align-items:center;gap:8px">
-            <span class="badge">${label}</span>
-            ${s.status !== 'saved' ? '<span class="spinner"></span>' : ''}
-        </div>
-    </div>`;
-}
-
-let jvmMode = false;
-function toggleJvmMode() {
-    jvmMode = !jvmMode;
-    document.getElementById('memory').style.display = jvmMode ? 'none' : '';
-    document.getElementById('jvm-args').style.display = jvmMode ? '' : 'none';
-    document.getElementById('mem-mode-label').textContent = jvmMode ? 'JVM arguments' : 'Memory (MB)';
-    document.getElementById('mem-mode-toggle').textContent = jvmMode ? 'Simple: memory' : 'Advanced: JVM args';
-}
-
-async function startServer() {
+async function stopSession(sessionId) {
     clearError();
-    const r = await fetch('/api/server/start', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({
-            world: document.getElementById('world').value,
-            memory_mb: jvmMode ? 0 : parseInt(document.getElementById('memory').value),
-            jvm_args: jvmMode ? document.getElementById('jvm-args').value : '',
-        }),
-    });
+    const r = await fetch(`/api/running/${sessionId}/stop`, {method: 'POST'});
+    // 404 means the process is already gone — nothing to do.
+    if (!r.ok && r.status !== 404) showError(await apiErrorDetail(r));
+    // SSE delivers the status transitions.
+}
+
+async function dismissSession(sessionId) {
+    clearError();
+    const r = await fetch(`/api/running/${sessionId}/dismiss`, {method: 'POST'});
+    if (!r.ok) showError(await apiErrorDetail(r));
+}
+
+// ── New server form ────────────────────────────────────────────────
+
+async function loadNewServerVersions() {
+    const ok = await fillVersionSelect(
+        document.getElementById('new-server-version'), document.getElementById('new-server-snapshots').checked);
+    if (ok && document.getElementById('new-server-loader').value !== 'vanilla') await loadLoaderVersions();
+    updateCreateBtn();
+}
+
+function onMcVersionChange() {
+    if (document.getElementById('new-server-loader').value !== 'vanilla') loadLoaderVersions();
+}
+
+async function onLoaderChange() {
+    const loader = document.getElementById('new-server-loader').value;
+    document.getElementById('loader-version-row').style.display = loader === 'vanilla' ? 'none' : '';
+    if (loader !== 'vanilla') await loadLoaderVersions();
+    updateCreateBtn();
+}
+
+async function loadLoaderVersions() {
+    const loader = document.getElementById('new-server-loader').value;
+    const mcSel = document.getElementById('new-server-version');
+    updateCreateBtn();
+    await fillLoaderVersionSelect(
+        document.getElementById('new-server-loader-version'), loader, selectHasValue(mcSel) ? mcSel.value : '');
+    updateCreateBtn();
+}
+
+function populatePortSelect() {
+    const usedPorts = new Set(servers.map(s => s.port));
+    const available = MINECRAFT_PORTS.filter(p => !usedPorts.has(p));
+    const sel = document.getElementById('new-server-port');
+    sel.innerHTML = available.length
+        ? available.map(p => `<option value="${p}">${p}</option>`).join('')
+        : '<option disabled selected value="">No ports available</option>';
+    updateCreateBtn();
+}
+
+function updateCreateBtn() {
+    const loader = document.getElementById('new-server-loader').value;
+    const loaderOk = loader === 'vanilla' || selectHasValue(document.getElementById('new-server-loader-version'));
+    document.getElementById('create-btn').disabled =
+        !document.getElementById('eula-accept').checked
+        || !document.getElementById('new-server-port').value
+        || !selectHasValue(document.getElementById('new-server-version'))
+        || !loaderOk;
+}
+
+function toggleNewServer() {
+    const form = document.getElementById('new-server-form');
+    const open = form.classList.toggle('open');
+    if (open) {
+        populatePortSelect();
+        document.getElementById('new-server-name').focus();
+    } else {
+        document.getElementById('new-server-name').value = '';
+        document.getElementById('eula-accept').checked = false;
+        document.getElementById('new-server-loader').value = 'vanilla';
+        document.getElementById('loader-version-row').style.display = 'none';
+        updateCreateBtn();
+    }
+}
+
+async function createServer() {
+    const name = document.getElementById('new-server-name').value.trim();
+    const version = document.getElementById('new-server-version').value;
+    const port = parseInt(document.getElementById('new-server-port').value);
+    const loader = document.getElementById('new-server-loader').value;
+    const loaderVersion = loader !== 'vanilla' ? document.getElementById('new-server-loader-version').value : '';
+    if (!name || !version || !port || !document.getElementById('eula-accept').checked) return;
+    if (loader !== 'vanilla' && !loaderVersion) return;
+    clearError();
+
+    const versionInt = versionMap[version];
+    if (versionInt === undefined) { showError(`Version "${version}" is not in the supported version map.`); return; }
+
+    const downloadParts = [];
+    if (!downloadedVersions.has(version)) downloadParts.push(version);
+    const javaR = await fetch(`/api/java/required?mc_version=${encodeURIComponent(version)}`);
+    if (javaR.ok) {
+        const j = await javaR.json();
+        if (!j.downloaded) downloadParts.push(`Java ${j.java_version}`);
+    }
+    if (loader !== 'vanilla') downloadParts.push(`${loaderDisplayName(loader)} ${loaderVersion}`);
+
+    const indicator = document.getElementById('download-indicator');
+    const createBtn = document.getElementById('create-btn');
+    const cancelBtn = document.getElementById('cancel-btn');
+    indicator.classList.add('visible');
+    document.getElementById('download-status-text').textContent = downloadParts.length
+        ? `Downloading ${downloadParts.join(', ')}… (this may take a few minutes)`
+        : 'Creating server…';
+    createBtn.disabled = true;
+    cancelBtn.disabled = true;
+
+    const r = await postJson('/api/servers', {name, version: versionInt, port, mod_loader: loader, mod_loader_version: loaderVersion});
+
+    indicator.classList.remove('visible');
+    createBtn.disabled = false;
+    cancelBtn.disabled = false;
+
     if (!r.ok) { showError(await apiErrorDetail(r)); return; }
-    await refreshServers();
-    switchTab('servers');
+    toggleNewServer();
+    await Promise.all([loadServers(), loadDownloadedVersions(), loadDownloadedJavaVersions()]);
+    openServer(name);
 }
 
-async function dismissServer(sessionId) {
+// ── Server page ────────────────────────────────────────────────────
+
+async function openServer(name) {
+    const s = servers.find(x => x.name === name);
+    if (!s) return;
     clearError();
-    const r = await fetch(`/api/server/dismiss?session_id=${sessionId}`, {method: 'POST'});
-    if (!r.ok) showError(await apiErrorDetail(r));
-    // SSE delivers the removal.
+    currentServer = s;
+    saves = [];
+    document.getElementById('saves-list').innerHTML = '<div class="empty">Loading…</div>';
+    document.getElementById('import-save-form').classList.remove('open');
+    document.getElementById('change-jar-form').classList.remove('open');
+    document.getElementById('main-view').style.display = 'none';
+    document.getElementById('server-view').style.display = '';
+    window.scrollTo(0, 0);
+    renderServerHeader();
+    updateConsole();
+    await Promise.all([loadSaves(), loadLaunchSettings(), loadServerSettings()]);
 }
 
-async function stopServer(sessionId) {
+function closeServer() {
     clearError();
-    const r = await fetch(`/api/server/stop?session_id=${sessionId}`, {method: 'POST'});
-    if (!r.ok) showError(await apiErrorDetail(r));
-    // SSE delivers status transitions automatically.
+    detachConsole();
+    currentServer = null;
+    document.getElementById('server-view').style.display = 'none';
+    document.getElementById('main-view').style.display = '';
+    renderServerList();
 }
 
-async function refreshServers() {
-    const servers = await fetch('/api/servers').then(r => r.json());
-    const json = JSON.stringify(servers);
-    if (json === lastServersJson) return;
-    lastServersJson = json;
-    const list = document.getElementById('server-list');
-    if (!servers.length) {
-        list.innerHTML = '<div class="empty">No servers running.</div>';
+// Re-render the parts of the server page that depend on process state (called on every SSE update).
+function updateServerView() {
+    if (!currentServer) return;
+    renderServerHeader();
+    renderSaves();
+    updateConsole();
+}
+
+function renderServerHeader() {
+    const s = currentServer;
+    const r = sessionFor(s.name);
+    const status = r ? r.status : 'stopped';
+    document.getElementById('server-title').textContent = s.name;
+    document.getElementById('server-meta').textContent = `${versionLabel(s)} · port ${s.port}`;
+    document.getElementById('server-badge').outerHTML = statusBadge(status).replace('<span', '<span id="server-badge"');
+    document.getElementById('server-stop-btn').style.display = status === 'running' ? '' : 'none';
+    document.getElementById('server-dismiss-btn').style.display = status === 'crashed' ? '' : 'none';
+    document.getElementById('delete-server-btn').disabled = Boolean(liveFor(s.name));
+
+    document.getElementById('current-jar-label').textContent = versionLabel(s);
+    document.getElementById('file-browser-link').href = filestashUrl(s.name);
+    const modsLink = document.getElementById('mods-folder-link');
+    modsLink.href = `${filestashUrl(s.name)}mods/`;
+    modsLink.style.display = s.mod_loader && s.mod_loader !== 'vanilla' ? '' : 'none';
+}
+
+async function stopCurrentServer() {
+    const r = liveFor(currentServer.name);
+    if (r) await stopSession(r.session_id);
+}
+
+async function dismissCurrentServer() {
+    const r = sessionFor(currentServer.name);
+    if (r && r.status === 'crashed') await dismissSession(r.session_id);
+}
+
+async function deleteCurrentServer() {
+    const name = currentServer.name;
+    if (!confirm(`Delete server “${name}” and all of its saves? This cannot be undone.`)) return;
+    clearError();
+    const r = await fetch(serverUrl(name), {method: 'DELETE'});
+    if (!r.ok) { showError(await apiErrorDetail(r)); return; }
+    closeServer();
+    await loadServers();
+}
+
+// ── Console (live session on the server page) ──────────────────────
+
+function updateConsole() {
+    const section = document.getElementById('console-section');
+    const r = sessionFor(currentServer.name);
+    if (!r) {
+        detachConsole();
+        section.style.display = 'none';
         return;
     }
-    list.innerHTML = servers.map(renderServerCard).join('');
-}
-
-// ── Live detail view ───────────────────────────────────────────────
-
-function _setDetailCrashed() {
-    clearInterval(detailPollTimer);
-    detailPollTimer = null;
-    const badge = document.getElementById('detail-badge');
-    badge.textContent = 'Crashed';
-    badge.className = 'badge crashed';
-    document.getElementById('detail-stop-btn').style.display = 'none';
-    document.getElementById('cmd-input').disabled = true;
-    document.getElementById('cmd-send-btn').disabled = true;
-    pollDetailLogs(); // one final fetch to pick up the crash message
-}
-
-function openDetail(sessionId, version, world, port, status = 'running') {
-    detailSessionId = sessionId;
-    detailLineCount = 0;
-    document.getElementById('detail-version').textContent = version;
-    document.getElementById('detail-world').textContent = world;
-    document.getElementById('detail-port').textContent = `${port}`;
-    document.getElementById('terminal').textContent = '';
-
-    document.getElementById('main-view').style.display = 'none';
-    document.getElementById('detail-view').style.display = '';
-
-    if (status === 'crashed') {
-        _setDetailCrashed();
-    } else {
-        const badge = document.getElementById('detail-badge');
-        badge.textContent = 'Running';
-        badge.className = 'badge running';
-        document.getElementById('detail-stop-btn').style.display = '';
-        document.getElementById('cmd-input').disabled = false;
-        document.getElementById('cmd-send-btn').disabled = false;
-        pollDetailOnce();
-        detailPollTimer = setInterval(pollDetailOnce, 1000);
+    section.style.display = '';
+    if (consoleSessionId !== r.session_id) attachConsole(r);
+    const accepting = r.status === 'running';
+    document.getElementById('cmd-input').disabled = !accepting;
+    document.getElementById('cmd-send-btn').disabled = !accepting;
+    if (!accepting && consolePollTimer !== null) {
+        clearInterval(consolePollTimer);
+        consolePollTimer = null;
+        pollConsoleLogs(); // pick up the last lines, eg the crash or the save-on-stop
     }
 }
 
-function closeDetail() {
-    clearError();
-    detailSessionId = null;
-    clearInterval(detailPollTimer);
-    detailPollTimer = null;
-    document.getElementById('detail-view').style.display = 'none';
-    document.getElementById('main-view').style.display = '';
-    refreshServers();
-    if (document.getElementById('tab-sessions').classList.contains('active')) loadSessions();
+function attachConsole(r) {
+    detachConsole();
+    consoleSessionId = r.session_id;
+    consoleLineCount = 0;
+    document.getElementById('terminal').textContent = '';
+    document.getElementById('stat-save').textContent = r.save;
+    document.getElementById('stat-address').textContent = joinAddress(r.port);
+    for (const id of ['stat-cpu', 'stat-ram', 'stat-uptime']) document.getElementById(id).textContent = '—';
+    pollConsoleOnce();
+    consolePollTimer = setInterval(pollConsoleOnce, 1000);
 }
 
-async function pollDetailOnce() {
-    if (detailSessionId === null) return;
-    await Promise.all([pollDetailLogs(), pollDetailStats()]);
+function detachConsole() {
+    consoleSessionId = null;
+    if (consolePollTimer !== null) clearInterval(consolePollTimer);
+    consolePollTimer = null;
 }
 
-async function pollDetailLogs() {
-    if (detailSessionId === null) return;
-    const r = await fetch(`/api/server/logs?session_id=${detailSessionId}`);
-    if (detailSessionId === null || !r.ok) return;
+async function pollConsoleOnce() {
+    if (consoleSessionId === null) return;
+    await Promise.all([pollConsoleLogs(), pollConsoleStats()]);
+}
+
+async function pollConsoleLogs() {
+    const sid = consoleSessionId;
+    if (sid === null) return;
+    const r = await fetch(`/api/running/${sid}/logs`);
+    if (consoleSessionId !== sid || !r.ok) return;
     const lines = await r.json();
     const terminal = document.getElementById('terminal');
-
-    if (lines.length < detailLineCount) {
-        // Server-side deque wrapped — clear and re-render from scratch.
+    if (lines.length < consoleLineCount) {
+        // Server-side buffer wrapped — re-render from scratch.
         terminal.textContent = lines.join('\n');
-        detailLineCount = lines.length;
+        consoleLineCount = lines.length;
         terminal.scrollTop = terminal.scrollHeight;
         return;
     }
-    if (lines.length === detailLineCount) return;
-
+    if (lines.length === consoleLineCount) return;
     const atBottom = terminal.scrollTop + terminal.clientHeight >= terminal.scrollHeight - 4;
-    const newText = (detailLineCount > 0 ? '\n' : '') + lines.slice(detailLineCount).join('\n');
-    terminal.appendChild(document.createTextNode(newText));
-    detailLineCount = lines.length;
+    terminal.appendChild(document.createTextNode((consoleLineCount > 0 ? '\n' : '') + lines.slice(consoleLineCount).join('\n')));
+    consoleLineCount = lines.length;
     if (atBottom) terminal.scrollTop = terminal.scrollHeight;
 }
 
-async function pollDetailStats() {
-    if (detailSessionId === null) return;
-    const r = await fetch(`/api/server/stats?session_id=${detailSessionId}`);
-    if (r.status === 404) {
-        closeDetail();
-        return;
-    }
-    if (!r.ok || r.status === 204) return; // server still present but no psutil data yet
+async function pollConsoleStats() {
+    const sid = consoleSessionId;
+    if (sid === null) return;
+    const r = await fetch(`/api/running/${sid}/stats`);
+    if (consoleSessionId !== sid) return;
+    if (r.status === 404) { refreshRunning(); return; }
+    if (!r.ok || r.status === 204) return; // present but no psutil data yet
     const s = await r.json();
     document.getElementById('stat-cpu').textContent = `${s.cpu_percent.toFixed(1)}%`;
     document.getElementById('stat-ram').textContent = `${s.memory_mb.toFixed(0)} MB`;
     document.getElementById('stat-uptime').textContent = fmtUptime(s.uptime_seconds);
-    document.getElementById('stat-pid').textContent = s.pid;
 }
 
 async function sendCommand() {
     const input = document.getElementById('cmd-input');
     const cmd = input.value.trim();
-    if (!cmd || detailSessionId === null) return;
+    if (!cmd || consoleSessionId === null) return;
     input.value = '';
-    const r = await fetch('/api/server/command', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({session_id: detailSessionId, command: cmd}),
-    });
+    const r = await postJson(`/api/running/${consoleSessionId}/command`, {command: cmd});
     if (!r.ok) showError(await apiErrorDetail(r));
-    else await pollDetailLogs();
+    else await pollConsoleLogs();
 }
 
-async function stopDetailServer() {
-    const sessionId = detailSessionId;
-    if (sessionId === null) return;
-    document.getElementById('detail-stop-btn').style.display = 'none';
-    document.getElementById('cmd-input').disabled = true;
-    document.getElementById('cmd-send-btn').disabled = true;
-    const r = await fetch(`/api/server/stop?session_id=${sessionId}`, {method: 'POST'});
-    // 404 means the server was already removed — treat as success.
-    if (!r.ok && r.status !== 404) showError(await apiErrorDetail(r));
+// ── Saves ──────────────────────────────────────────────────────────
+
+async function loadSaves() {
+    const r = await fetch(serverUrl(currentServer.name, '/saves'));
+    if (!r.ok) { showError(await apiErrorDetail(r)); return; }
+    saves = await r.json();
+    renderSaves();
 }
 
-// ── Import world form ──────────────────────────────────────────────
-
-function toggleImportWorld() {
-    const form = document.getElementById('import-world-form');
-    const open = form.classList.toggle('open');
-    if (open) {
-        document.getElementById('new-world-form').classList.remove('open');
-        loadImportVersions();
-        document.getElementById('import-world-name').focus();
-    } else {
-        document.getElementById('import-world-name').value = '';
-        document.getElementById('import-world-file').value = '';
-        updateImportBtn();
-    }
-}
-
-async function loadImportVersions() {
-    const snapshots = document.getElementById('import-world-snapshots').checked;
-    const r = await fetch(`/api/versions?snapshots=${snapshots}`);
-    const sel = document.getElementById('import-world-version');
-    if (!r.ok) {
-        sel.innerHTML = '<option disabled selected>Unavailable</option>';
-        updateImportBtn();
+function renderSaves() {
+    const list = document.getElementById('saves-list');
+    if (!saves.length) {
+        list.innerHTML = '<div class="empty">No saves yet. Add one below, then start it.</div>';
         return;
     }
-    const versions = await r.json();
-    sel.innerHTML = versions.map(v => `<option value="${v}">${v}</option>`).join('');
+    const live = liveFor(currentServer.name);
+    const n = jsAttr(currentServer.name);
+    list.innerHTML = saves.map(s => {
+        const isLive = live && live.save === s.name;
+        const notes = [];
+        if (isLive) notes.push(statusBadge(live.status));
+        else if (s.name === currentServer.last_save) notes.push('<span class="badge">last started</span>');
+        if (!s.generated) notes.push('<span class="save-note">new — the world is generated on first start</span>');
+        return `
+        <div class="save-row${isLive ? ' running' : ''}">
+            <div><span class="save-name">${escapeHtml(s.name)}</span> ${notes.join(' ')}</div>
+            <div style="display:flex;gap:8px">
+                <button class="btn-primary" onclick="startSave(${jsAttr(s.name)})" ${live ? 'disabled' : ''}>Start</button>
+                <button onclick="deleteSave(${jsAttr(s.name)})" ${live ? 'disabled' : ''}>Delete</button>
+            </div>
+        </div>`;
+    }).join('');
+}
+
+async function startSave(save) {
+    clearError();
+    document.querySelectorAll('#saves-list button').forEach(b => { b.disabled = true; });
+    const r = await postJson(serverUrl(currentServer.name, '/start'), {save});
+    if (!r.ok) { showError(await apiErrorDetail(r)); renderSaves(); return; }
+    currentServer.last_save = save;
+    await refreshRunning();
+    window.scrollTo(0, 0);
+}
+
+async function addSave() {
+    const input = document.getElementById('new-save-name');
+    const name = input.value.trim();
+    if (!name) return;
+    clearError();
+    const r = await postJson(serverUrl(currentServer.name, '/saves'), {name});
+    if (!r.ok) { showError(await apiErrorDetail(r)); return; }
+    input.value = '';
+    await loadSaves();
+}
+
+async function deleteSave(save) {
+    if (!confirm(`Delete save “${save}”? This permanently removes that world's files.`)) return;
+    clearError();
+    const r = await fetch(serverUrl(currentServer.name, `/saves/${encodeURIComponent(save)}`), {method: 'DELETE'});
+    if (!r.ok) { showError(await apiErrorDetail(r)); return; }
+    await loadSaves();
+}
+
+function toggleImportSave() {
+    const form = document.getElementById('import-save-form');
+    const open = form.classList.toggle('open');
+    if (open) {
+        document.getElementById('import-save-name').focus();
+    } else {
+        document.getElementById('import-save-name').value = '';
+        document.getElementById('import-save-file').value = '';
+    }
     updateImportBtn();
 }
 
 function updateImportBtn() {
-    const name = document.getElementById('import-world-name').value.trim();
-    const file = document.getElementById('import-world-file').files[0];
-    const versionSel = document.getElementById('import-world-version');
-    const versionOk = versionSel.value && !versionSel.options[versionSel.selectedIndex]?.disabled;
-    document.getElementById('import-btn').disabled = !name || !file || !versionOk;
+    const name = document.getElementById('import-save-name').value.trim();
+    const file = document.getElementById('import-save-file').files[0];
+    document.getElementById('import-btn').disabled = !name || !file;
 }
 
-async function importWorld() {
-    const name = document.getElementById('import-world-name').value.trim();
-    const version = document.getElementById('import-world-version').value;
-    const file = document.getElementById('import-world-file').files[0];
-    if (!name || !version || !file) return;
-    const versionInt = versionMap[version];
-    if (versionInt === undefined) { showError(`Version "${version}" is not in the supported version map.`); return; }
+async function importSave() {
+    const name = document.getElementById('import-save-name').value.trim();
+    const file = document.getElementById('import-save-file').files[0];
+    if (!name || !file) return;
     clearError();
-
     const formData = new FormData();
     formData.append('file', file);
     formData.append('name', name);
-    formData.append('version', String(versionInt));
-    formData.append('port', '0');
 
-    const indicator = document.getElementById('import-download-indicator');
-    const statusText = document.getElementById('import-status-text');
+    const indicator = document.getElementById('import-indicator');
     const importBtn = document.getElementById('import-btn');
     indicator.classList.add('visible');
-    statusText.textContent = `Importing ${file.name}…`;
+    document.getElementById('import-status-text').textContent = `Importing ${file.name}…`;
     importBtn.disabled = true;
 
-    const r = await fetch('/api/worlds/import', { method: 'POST', body: formData });
+    const r = await fetch(serverUrl(currentServer.name, '/saves/import'), {method: 'POST', body: formData});
     indicator.classList.remove('visible');
     importBtn.disabled = false;
-
     if (!r.ok) { showError(await apiErrorDetail(r)); return; }
-    toggleImportWorld();
-    await Promise.all([loadWorlds(), loadDownloadedVersions()]);
-    document.getElementById('world').value = name;
+    toggleImportSave();
+    await loadSaves();
 }
 
-// ── World Customization tab ────────────────────────────────────────
+// ── Launch settings ────────────────────────────────────────────────
 
-let currentCustomizeWorld = null;
-
-async function loadCustomizeWorlds() {
-    const r = await fetch('/api/worlds');
-    if (!r.ok) return;
-    const worlds = await r.json();
-    const sel = document.getElementById('customize-world');
-    const prev = sel.value;
-    if (!worlds.length) {
-        sel.innerHTML = '<option disabled selected>No worlds yet</option>';
-        document.getElementById('file-browser-link').style.display = 'none';
-        document.getElementById('mods-folder-link').style.display = 'none';
-        document.getElementById('customize-body').style.display = 'none';
-        return;
-    }
-    sel.innerHTML = worlds.map(w => {
-        const v = reverseVersionMap[w.version] || String(w.version);
-        const loaderStr = w.mod_loader && w.mod_loader !== 'vanilla'
-            ? ` · ${w.mod_loader} ${w.mod_loader_version}` : '';
-        return `<option value="${escapeHtml(w.name)}">${escapeHtml(w.name)} (${escapeHtml(v + loaderStr)})</option>`;
-    }).join('');
-    if (prev && worlds.find(w => w.name === prev)) {
-        sel.value = prev;
-    } else {
-        sel.selectedIndex = 0;
-    }
-    await onCustomizeWorldChange(worlds);
+async function loadLaunchSettings() {
+    const r = await fetch(serverUrl(currentServer.name, '/launch-settings'));
+    if (!r.ok) { showError(await apiErrorDetail(r)); return; }
+    const ls = await r.json();
+    document.getElementById('ls-mem').value = ls.memory_mb;
+    document.getElementById('ls-preset').value = ls.flags_preset;
+    document.getElementById('ls-jvm').value = ls.jvm_args;
+    onPresetChange();
 }
 
-async function onCustomizeWorldChange(cachedWorlds) {
-    const sel = document.getElementById('customize-world');
-    const name = sel.value;
-    if (!name || sel.options[sel.selectedIndex]?.disabled) {
-        document.getElementById('customize-body').style.display = 'none';
-        document.getElementById('file-browser-link').style.display = 'none';
-        document.getElementById('mods-folder-link').style.display = 'none';
-        return;
-    }
-    currentCustomizeWorld = name;
-    const parts = window.location.hostname.split('.');
-    const filestashUrl = `https://filestash.${parts.slice(1).join('.')}/files/app_data/${parts[0]}/worlds/${encodeURIComponent(name)}/`;
-    const link = document.getElementById('file-browser-link');
-    link.href = filestashUrl;
-    link.style.display = '';
-    document.getElementById('customize-body').style.display = '';
-
-    const worlds = cachedWorlds || await fetch('/api/worlds').then(r => r.json());
-    const world = worlds.find(w => w.name === name);
-    if (world) {
-        const v = reverseVersionMap[world.version] || String(world.version);
-        const loaderStr = world.mod_loader && world.mod_loader !== 'vanilla'
-            ? ` (${world.mod_loader} ${world.mod_loader_version})` : '';
-        document.getElementById('current-jar-label').textContent = `${v}${loaderStr}`;
-        const modsLink = document.getElementById('mods-folder-link');
-        if (world.mod_loader && world.mod_loader !== 'vanilla') {
-            modsLink.href = `${filestashUrl}mods/`;
-            modsLink.style.display = '';
-        } else {
-            modsLink.style.display = 'none';
-        }
-    }
-    await loadServerSettings(name);
+function onPresetChange() {
+    const custom = document.getElementById('ls-preset').value === 'custom';
+    document.getElementById('ls-custom-row').style.display = custom ? '' : 'none';
 }
 
-
-function toggleJarForm() {
-    const form = document.getElementById('change-jar-form');
-    const open = form.classList.toggle('open');
-    if (open) loadJarVersions();
-}
-
-async function loadJarVersions() {
-    const snapshots = document.getElementById('jar-snapshots').checked;
-    const r = await fetch(`/api/versions?snapshots=${snapshots}`);
-    const sel = document.getElementById('jar-version');
-    if (!r.ok) {
-        sel.innerHTML = '<option disabled selected>Unavailable</option>';
-        updateJarApplyBtn();
-        return;
-    }
-    const versions = await r.json();
-    sel.innerHTML = versions.map(v => `<option value="${v}">${v}</option>`).join('');
-    updateJarApplyBtn();
-    if (document.getElementById('jar-loader').value !== 'vanilla') await loadJarLoaderVersions();
-}
-
-function onJarMcVersionChange() {
-    if (document.getElementById('jar-loader').value !== 'vanilla') loadJarLoaderVersions();
-    updateJarApplyBtn();
-}
-
-async function onJarLoaderChange() {
-    const loader = document.getElementById('jar-loader').value;
-    const row = document.getElementById('jar-loader-version-row');
-    if (loader === 'vanilla') {
-        row.style.display = 'none';
-        updateJarApplyBtn();
-        return;
-    }
-    row.style.display = '';
-    await loadJarLoaderVersions();
-}
-
-async function loadJarLoaderVersions() {
-    const loader = document.getElementById('jar-loader').value;
-    if (loader === 'vanilla') return;
-    const mcVersion = document.getElementById('jar-version').value;
-    const sel = document.getElementById('jar-loader-version');
-    if (!mcVersion || document.getElementById('jar-version').selectedIndex < 0) {
-        sel.innerHTML = '<option disabled selected>Select MC version first</option>';
-        updateJarApplyBtn();
-        return;
-    }
-    sel.innerHTML = '<option disabled selected>Loading…</option>';
-    updateJarApplyBtn();
-    const r = await fetch(`/api/modloader/versions?loader=${encodeURIComponent(loader)}&mc_version=${encodeURIComponent(mcVersion)}`);
-    if (!r.ok) {
-        sel.innerHTML = '<option disabled selected>Error loading versions</option>';
-        updateJarApplyBtn();
-        return;
-    }
-    const versions = await r.json();
-    if (!versions.length) {
-        sel.innerHTML = '<option disabled selected>Not available for this MC version</option>';
-    } else {
-        sel.innerHTML = versions.map(v => `<option value="${v}">${v}</option>`).join('');
-    }
-    updateJarApplyBtn();
-}
-
-function updateJarApplyBtn() {
-    const versionSel = document.getElementById('jar-version');
-    const loader = document.getElementById('jar-loader').value;
-    const loaderVerSel = document.getElementById('jar-loader-version');
-    const loaderOk = loader === 'vanilla' ||
-        (loaderVerSel.value && !loaderVerSel.options[loaderVerSel.selectedIndex]?.disabled);
-    document.getElementById('jar-apply-btn').disabled = !versionSel.value || !loaderOk;
-}
-
-async function applyJarChange() {
-    if (!currentCustomizeWorld) return;
-    const mcVersion = document.getElementById('jar-version').value;
-    const loader = document.getElementById('jar-loader').value;
-    const loaderVersion = loader !== 'vanilla' ? document.getElementById('jar-loader-version').value : '';
-    if (!mcVersion || (loader !== 'vanilla' && !loaderVersion)) return;
-    const versionInt = versionMap[mcVersion];
-    if (versionInt === undefined) { showError(`Version "${mcVersion}" not in version map.`); return; }
-
-    const indicator = document.getElementById('jar-download-indicator');
-    const statusText = document.getElementById('jar-download-status-text');
-    const applyBtn = document.getElementById('jar-apply-btn');
-    const loaderLabel = loader === 'vanilla' ? '' :
-        ` + ${loader === 'neoforge' ? 'NeoForge' : loader.charAt(0).toUpperCase() + loader.slice(1)} ${loaderVersion}`;
-    indicator.classList.add('visible');
-    statusText.textContent = `Updating to ${mcVersion}${loaderLabel}… (this may take a few minutes)`;
-    applyBtn.disabled = true;
+async function saveLaunchSettings() {
     clearError();
-
-    const r = await fetch(`/api/worlds/${encodeURIComponent(currentCustomizeWorld)}/jar`, {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({version: versionInt, mod_loader: loader, mod_loader_version: loaderVersion}),
-    });
-    indicator.classList.remove('visible');
-    applyBtn.disabled = false;
+    const body = {
+        memory_mb: parseInt(document.getElementById('ls-mem').value),
+        flags_preset: document.getElementById('ls-preset').value,
+        jvm_args: document.getElementById('ls-jvm').value,
+    };
+    if (!(body.memory_mb > 0)) { showError('Memory must be a positive number of MB'); return; }
+    const btn = document.getElementById('ls-save-btn');
+    btn.disabled = true;
+    const r = await postJson(serverUrl(currentServer.name, '/launch-settings'), body);
+    btn.disabled = false;
     if (!r.ok) { showError(await apiErrorDetail(r)); return; }
-
-    const modsLink = document.getElementById('mods-folder-link');
-    if (loader !== 'vanilla') {
-        const _parts = window.location.hostname.split('.');
-        modsLink.href = `https://filestash.${_parts.slice(1).join('.')}/files/app_data/${_parts[0]}/worlds/${encodeURIComponent(currentCustomizeWorld)}/mods/`;
-        modsLink.style.display = '';
-    } else {
-        modsLink.style.display = 'none';
-    }
-
-    await Promise.all([loadWorlds(), loadDownloadedVersions()]);
-    document.getElementById('change-jar-form').classList.remove('open');
-    await loadCustomizeWorlds();
+    Object.assign(currentServer, body);
+    btn.textContent = 'Saved!';
+    setTimeout(() => { btn.textContent = 'Save launch settings'; }, 2000);
 }
 
-async function loadServerSettings(name) {
-    const r = await fetch(`/api/worlds/${encodeURIComponent(name)}/config`);
-    if (!r.ok) return;
+// ── Server settings (server.properties) ────────────────────────────
+
+async function loadServerSettings() {
+    const r = await fetch(serverUrl(currentServer.name, '/config'));
+    if (!r.ok) { showError(await apiErrorDetail(r)); return; }
     const cfg = await r.json();
     document.getElementById('cfg-motd').value = cfg['motd'] ?? '';
     document.getElementById('cfg-max-players').value = cfg['max-players'] ?? '20';
@@ -859,7 +721,6 @@ async function loadServerSettings(name) {
 }
 
 async function saveServerSettings() {
-    if (!currentCustomizeWorld) return;
     clearError();
     const cfg = {
         'motd': document.getElementById('cfg-motd').value,
@@ -873,51 +734,146 @@ async function saveServerSettings() {
         'allow-flight': document.getElementById('cfg-allow-flight').checked ? 'true' : 'false',
         'allow-nether': document.getElementById('cfg-allow-nether').checked ? 'true' : 'false',
     };
-    const saveBtn = document.getElementById('cfg-save-btn');
-    saveBtn.disabled = true;
-    saveBtn.textContent = 'Saving…';
-    const r = await fetch(`/api/worlds/${encodeURIComponent(currentCustomizeWorld)}/config`, {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify(cfg),
-    });
-    saveBtn.disabled = false;
-    saveBtn.textContent = 'Save settings';
+    const btn = document.getElementById('cfg-save-btn');
+    btn.disabled = true;
+    const r = await postJson(serverUrl(currentServer.name, '/config'), cfg);
+    btn.disabled = false;
     if (!r.ok) { showError(await apiErrorDetail(r)); return; }
-    saveBtn.textContent = 'Saved!';
-    setTimeout(() => { saveBtn.textContent = 'Save settings'; }, 2000);
+    btn.textContent = 'Saved!';
+    setTimeout(() => { btn.textContent = 'Save server settings'; }, 2000);
+}
+
+// ── Version and mod loader ─────────────────────────────────────────
+
+function toggleJarForm() {
+    const form = document.getElementById('change-jar-form');
+    if (form.classList.toggle('open')) loadJarVersions();
+}
+
+async function loadJarVersions() {
+    const ok = await fillVersionSelect(document.getElementById('jar-version'), document.getElementById('jar-snapshots').checked);
+    if (ok && document.getElementById('jar-loader').value !== 'vanilla') await loadJarLoaderVersions();
+    updateJarApplyBtn();
+}
+
+function onJarMcVersionChange() {
+    if (document.getElementById('jar-loader').value !== 'vanilla') loadJarLoaderVersions();
+    updateJarApplyBtn();
+}
+
+async function onJarLoaderChange() {
+    const loader = document.getElementById('jar-loader').value;
+    document.getElementById('jar-loader-version-row').style.display = loader === 'vanilla' ? 'none' : '';
+    if (loader !== 'vanilla') await loadJarLoaderVersions();
+    updateJarApplyBtn();
+}
+
+async function loadJarLoaderVersions() {
+    const mcSel = document.getElementById('jar-version');
+    updateJarApplyBtn();
+    await fillLoaderVersionSelect(
+        document.getElementById('jar-loader-version'), document.getElementById('jar-loader').value,
+        selectHasValue(mcSel) ? mcSel.value : '');
+    updateJarApplyBtn();
+}
+
+function updateJarApplyBtn() {
+    const loader = document.getElementById('jar-loader').value;
+    const loaderOk = loader === 'vanilla' || selectHasValue(document.getElementById('jar-loader-version'));
+    document.getElementById('jar-apply-btn').disabled = !selectHasValue(document.getElementById('jar-version')) || !loaderOk;
+}
+
+async function applyJarChange() {
+    const mcVersion = document.getElementById('jar-version').value;
+    const loader = document.getElementById('jar-loader').value;
+    const loaderVersion = loader !== 'vanilla' ? document.getElementById('jar-loader-version').value : '';
+    if (!mcVersion || (loader !== 'vanilla' && !loaderVersion)) return;
+    const versionInt = versionMap[mcVersion];
+    if (versionInt === undefined) { showError(`Version "${mcVersion}" not in version map.`); return; }
+    clearError();
+
+    const indicator = document.getElementById('jar-download-indicator');
+    const applyBtn = document.getElementById('jar-apply-btn');
+    const loaderLabel = loader === 'vanilla' ? '' : ` + ${loaderDisplayName(loader)} ${loaderVersion}`;
+    indicator.classList.add('visible');
+    document.getElementById('jar-download-status-text').textContent =
+        `Updating to ${mcVersion}${loaderLabel}… (this may take a few minutes)`;
+    applyBtn.disabled = true;
+
+    const r = await postJson(serverUrl(currentServer.name, '/jar'),
+        {version: versionInt, mod_loader: loader, mod_loader_version: loaderVersion});
+    indicator.classList.remove('visible');
+    applyBtn.disabled = false;
+    if (!r.ok) { showError(await apiErrorDetail(r)); return; }
+    document.getElementById('change-jar-form').classList.remove('open');
+    await Promise.all([loadServers(), loadDownloadedVersions(), loadDownloadedJavaVersions()]);
+}
+
+// ── Past sessions ──────────────────────────────────────────────────
+
+async function loadSessions() {
+    const r = await fetch('/api/sessions');
+    if (!r.ok) return;
+    const groups = await r.json();
+    const container = document.getElementById('sessions-list');
+    if (!groups.length) {
+        container.innerHTML = '<div class="empty">No past sessions.</div>';
+        return;
+    }
+    container.innerHTML = groups.map(g => `
+        <div class="sessions-world">
+            <div class="sessions-world-name">${escapeHtml(g.server)}</div>
+            ${g.sessions.map(s => `
+                <div class="session-row">
+                    <span class="session-label">
+                        #${s.session_id} &nbsp;·&nbsp; ${escapeHtml(formatSessionDate(s.started_at))}
+                    </span>
+                    <button onclick="openSessionLog(${jsAttr(g.server)}, ${s.session_id}, ${jsAttr(s.started_at)})">View</button>
+                </div>
+            `).join('')}
+        </div>
+    `).join('');
+}
+
+async function openSessionLog(server, sessionId, startedAt) {
+    document.getElementById('session-server-name').textContent = server;
+    document.getElementById('session-server-display').textContent = server;
+    document.getElementById('session-num').textContent = sessionId;
+    document.getElementById('session-date').textContent = formatSessionDate(startedAt);
+    document.getElementById('session-terminal').textContent = 'Loading…';
+    document.getElementById('main-view').style.display = 'none';
+    document.getElementById('session-view').style.display = '';
+
+    const r = await fetch(`/api/sessions/log?server=${encodeURIComponent(server)}&session_id=${sessionId}`);
+    const t = document.getElementById('session-terminal');
+    if (!r.ok) {
+        t.textContent = await apiErrorDetail(r);
+        return;
+    }
+    const lines = await r.json();
+    t.textContent = lines.join('\n');
+    t.scrollTop = t.scrollHeight;
+}
+
+function closeSession() {
+    document.getElementById('session-view').style.display = 'none';
+    document.getElementById('main-view').style.display = '';
+    loadSessions();
 }
 
 // ── Init ───────────────────────────────────────────────────────────
 
-loadVersionMap();
-loadNewWorldVersions();
+loadVersionMap().then(() => Promise.all([loadServers(), refreshRunning()]));
+loadNewServerVersions();
 loadAvailableVersions();
 loadDownloadedVersions();
 loadDownloadedJavaVersions();
-loadWorlds();
-refreshServers();
 
-const _serverEvents = new EventSource('/api/servers/events');
-_serverEvents.onmessage = (e) => {
-    const servers = JSON.parse(e.data);
-    console.log('[SSE] servers update', servers);
-
-    if (detailSessionId !== null) {
-        const current = servers.find(s => s.session_id === detailSessionId);
-        if (current && current.status === 'crashed' && detailPollTimer !== null) {
-            _setDetailCrashed();
-        }
-    }
-
-    const json = JSON.stringify(servers);
-    if (json === lastServersJson) return;
-    lastServersJson = json;
-    const list = document.getElementById('server-list');
-    if (!servers.length) {
-        list.innerHTML = '<div class="empty">No servers running.</div>';
-        return;
-    }
-    list.innerHTML = servers.map(renderServerCard).join('');
+const _runningEvents = new EventSource('/api/running/events');
+_runningEvents.onmessage = (e) => {
+    running = JSON.parse(e.data);
+    renderServerList();
+    updateServerView();
+    // A server that just finished saving no longer shows a process; refresh last_save and friends.
 };
-_serverEvents.onerror = (e) => console.warn('[SSE] connection error', e);
+_runningEvents.onerror = (e) => console.warn('[SSE] connection error', e);

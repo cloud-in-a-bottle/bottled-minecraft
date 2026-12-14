@@ -1,15 +1,52 @@
 import attr
 
 
-# wherever possible, the developer version is used
-# int rather than a string
+# Minecraft versions are identified by their integer data version wherever possible, not the "1.21.5" string.
 @attr.s(auto_attribs=True, frozen=True)
-class WorldInfo:
-    version: int
+class ServerInfo:
     name: str
-    port: int = 0
+    version: int
+    port: int
     mod_loader: str = "vanilla"
     mod_loader_version: str = ""
+    memory_mb: int = 2048
+    jvm_args: str = ""
+    flags_preset: str = "none"
+    last_save: str = ""
+
+
+@attr.s(auto_attribs=True, frozen=True)
+class CreateServerRequest:
+    name: str
+    version: int
+    port: int = 0  # 0 picks the next free port
+    mod_loader: str = "vanilla"
+    mod_loader_version: str = ""
+
+
+# Persisted per server. flags_preset is one of FLAGS_PRESETS in jvm.py: "none" launches with just -Xmx/-Xms from
+# memory_mb, "aikar" generates Aikar's flags from memory_mb, "custom" passes jvm_args verbatim.
+@attr.s(auto_attribs=True, frozen=True)
+class LaunchSettings:
+    memory_mb: int = 2048
+    jvm_args: str = ""
+    flags_preset: str = "none"
+
+
+@attr.s(auto_attribs=True, frozen=True)
+class SaveInfo:
+    name: str
+    generated: bool  # level.dat exists on disk; otherwise Minecraft generates the world on first start
+
+
+@attr.s(auto_attribs=True, frozen=True)
+class SaveRequest:
+    name: str
+
+
+@attr.s(auto_attribs=True, frozen=True)
+class StartRequest:
+    save: str
 
 
 @attr.s(auto_attribs=True, frozen=True)
@@ -19,31 +56,24 @@ class JavaRequirement:
 
 
 @attr.s(auto_attribs=True, frozen=True)
-class ServerState:
+class RunningState:
     session_id: int
+    server: str
+    save: str
     version: int
-    world: str
     port: int
     memory_mb: int
     running: bool
-    status: str  # "running" | "stopping" | "saving" | "saved"
-
-
-@attr.s(auto_attribs=True, frozen=True)
-class StartRequest:
-    world: str
-    memory_mb: int
-    jvm_args: str = ""
+    status: str  # "running" | "stopping" | "saving" | "saved" | "crashed"
 
 
 @attr.s(auto_attribs=True, frozen=True)
 class CommandRequest:
-    session_id: int
     command: str
 
 
 @attr.s(auto_attribs=True, frozen=True)
-class WorldJarUpdate:
+class JarUpdate:
     version: int
     mod_loader: str
     mod_loader_version: str

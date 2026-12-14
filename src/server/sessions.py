@@ -24,12 +24,12 @@ def allocate_session_id() -> int:
     return next_id
 
 
-def _log_dir(world: str) -> Path:
-    return _data_dir() / "logs" / world
+def _log_dir(server: str) -> Path:
+    return _data_dir() / "logs" / server
 
 
-def session_log_path(world: str, session_id: int, started_at: datetime) -> Path:
-    d = _log_dir(world)
+def session_log_path(server: str, session_id: int, started_at: datetime) -> Path:
+    d = _log_dir(server)
     d.mkdir(parents=True, exist_ok=True)
     ts = started_at.strftime("%Y-%m-%dT%H-%M-%S")
     return d / f"{session_id:06d}-{ts}.log"
@@ -42,33 +42,33 @@ class SessionEntry:
 
 
 @attr.s(auto_attribs=True, frozen=True)
-class WorldSessions:
-    world: str
+class ServerSessions:
+    server: str
     sessions: list[SessionEntry]
 
 
-def list_all_sessions() -> list[WorldSessions]:
+def list_all_sessions() -> list[ServerSessions]:
     logs_dir = _data_dir() / "logs"
     if not logs_dir.exists():
         return []
     result = []
-    for world_dir in sorted(logs_dir.iterdir()):
-        if not world_dir.is_dir():
+    for d in sorted(logs_dir.iterdir()):
+        if not d.is_dir():
             continue
         entries = []
-        for f in sorted(world_dir.glob("*.log"), reverse=True):
+        for f in sorted(d.glob("*.log"), reverse=True):
             m = _FILENAME_RE.match(f.name)
             if m:
                 entries.append(SessionEntry(session_id=int(m.group(1)), started_at=m.group(2)))
         if entries:
-            result.append(WorldSessions(world=world_dir.name, sessions=entries))
+            result.append(ServerSessions(server=d.name, sessions=entries))
     return result
 
 
-def read_session_log(world: str, session_id: int) -> list[str]:
-    if "/" in world or ".." in world:
-        raise ValueError(f"Invalid world name: {world!r}")
-    matches = list(_log_dir(world).glob(f"{session_id:06d}-*.log"))
+def read_session_log(server: str, session_id: int) -> list[str]:
+    if "/" in server or ".." in server:
+        raise ValueError(f"Invalid server name: {server!r}")
+    matches = list(_log_dir(server).glob(f"{session_id:06d}-*.log"))
     if not matches:
-        raise FileNotFoundError(f"Session {session_id} not found for world {world!r}")
+        raise FileNotFoundError(f"Session {session_id} not found for server {server!r}")
     return matches[0].read_text().splitlines()

@@ -3,6 +3,7 @@ import concurrent.futures
 import hashlib
 import importlib.util
 import io
+import sqlite3
 import zipfile as _zipfile
 from collections.abc import AsyncGenerator
 from pathlib import Path
@@ -11,20 +12,37 @@ from typing import Any
 import httpx
 import pytest
 
-from server.datatypes import StartRequest
-from server.datatypes import WorldInfo
+from server.datatypes import CreateServerRequest
+from server.datatypes import LaunchSettings
+from server.datatypes import ServerInfo
 from server.java import required_java_version
+from server.jvm import aikar_flags
+from server.jvm import effective_jvm_args
+from server.jvm import heap_flags
+from server.migrate import migrate_data_layout
 from server.mod_loaders import cleanup_loader_files
-from server.server import MinecraftServer
-from server.state import AppState
+from server.process import ServerProcess
+from server.properties import read_config
+from server.properties import write_properties
+from server.saves import create_save
+from server.saves import delete_save
+from server.saves import import_save
+from server.saves import list_saves
+from server.servers import create_server
+from server.servers import delete_server
+from server.servers import get_launch_settings
+from server.servers import get_server
+from server.servers import list_servers
+from server.servers import save_launch_settings
+from server.servers import set_last_save
+from server.servers import update_server_jar
 from server.version_data import VERSION_MAP
-from server.worlds import download_version
-from server.worlds import ensure_version
-from server.worlds import fetch_available_versions
-from server.worlds import get_data_version
-from server.worlds import get_version_string
-from server.worlds import import_world_from_zip
-from server.worlds import version_jar_path
+from server.versions import download_version
+from server.versions import ensure_version
+from server.versions import fetch_available_versions
+from server.versions import get_data_version
+from server.versions import get_version_string
+from server.versions import version_jar_path
 
 # _VersionTableParser lives in the build script, not the runtime package.
 _bvt_spec = importlib.util.spec_from_file_location(
@@ -90,31 +108,24 @@ class TestVersionTableParser:
         assert parser.result == {4189: "1.21.4"}
 
 
-class TestMinecraftServer:
-    def _make(self, monkeypatch: pytest.MonkeyPatch, version: int = 4325, port: int = 25565) -> MinecraftServer:
-        monkeypatch.setattr("server.server.get_version", lambda world: version)
-        monkeypatch.setattr("server.server.get_world_port", lambda world: port)
-        monkeypatch.setattr("server.server.get_world_loader_info", lambda world: ("vanilla", ""))
-        monkeypatch.setattr("server.server.allocate_session_id", lambda: 0)
-        return MinecraftServer(StartRequest(world="test", memory_mb=2048))
+_SERVER = ServerInfo(name="test", version=4325, port=25565, memory_mb=2048)
 
+
+class TestServerProcess:
     def test_initially_not_running(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        assert not self._make(monkeypatch).is_running()
+        monkeypatch.setattr("server.process.allocate_session_id", lambda: 0)
+        assert not ServerProcess(_SERVER, "world", []).is_running()
 
-    def test_get_session_id(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setattr("server.server.get_version", lambda world: 4325)
-        monkeypatch.setattr("server.server.get_world_port", lambda world: 25565)
-        monkeypatch.setattr("server.server.get_world_loader_info", lambda world: ("vanilla", ""))
-        monkeypatch.setattr("server.server.allocate_session_id", lambda: 7)
-        s = MinecraftServer(StartRequest(world="test", memory_mb=2048))
-        assert s.get_session_id() == 7
-
-    def test_getters_return_correct_values(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        s = self._make(monkeypatch, version=4325, port=25565)
-        assert s.get_world() == "test"
-        assert s.get_version() == 4325
-        assert s.get_memory_mb() == 2048
-        assert s.get_port() == 25565
+    def test_state_reports_server_and_save(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr("server.process.allocate_session_id", lambda: 7)
+        state = ServerProcess(_SERVER, "creative", []).state()
+        assert state.session_id == 7
+        assert state.server == "test"
+        assert state.save == "creative"
+        assert state.version == 4325
+        assert state.port == 25565
+        assert state.memory_mb == 2048
+        assert state.status == "running" and not state.running
 
 
 class TestVersionLookup:
@@ -123,7 +134,7 @@ class TestVersionLookup:
         assert get_version_string(4325) == "1.21.5"
 
     def test_get_version_string_missing_raises(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setattr("server.worlds.VERSION_MAP", {})
+        monkeypatch.setattr("server.versions.VERSION_MAP", {})
         with pytest.raises(KeyError):
             get_version_string(9999)
 
@@ -132,29 +143,9 @@ class TestVersionLookup:
         assert get_data_version("1.21.5") == 4325
 
     def test_get_data_version_unknown_raises(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setattr("server.worlds.VERSION_MAP", {})
+        monkeypatch.setattr("server.versions.VERSION_MAP", {})
         with pytest.raises(KeyError):
             get_data_version("nonexistent-version")
-
-
-class TestAppStateWorldInsertion:
-    def test_worlds_inserted_alphabetically(self) -> None:
-        state = AppState()
-        for i, name in enumerate(["gamma", "alpha", "beta"]):
-            state.worlds.append(WorldInfo(version=100, name=name, port=25565 + i))
-            state.worlds.sort(key=lambda w: w.name)
-        assert [w.name for w in state.worlds] == ["alpha", "beta", "gamma"]
-
-    def test_world_inserted_into_existing_sorted_list(self) -> None:
-        state = AppState()
-        state.worlds = [
-            WorldInfo(version=100, name="apple", port=25565),
-            WorldInfo(version=100, name="cherry", port=25566),
-        ]
-        new_world = WorldInfo(version=100, name="banana", port=25567)
-        state.worlds.append(new_world)
-        state.worlds.sort(key=lambda w: w.name)
-        assert [w.name for w in state.worlds] == ["apple", "banana", "cherry"]
 
 
 # ── httpx mock helpers ────────────────────────────────────────────────────────
@@ -315,7 +306,7 @@ class TestEnsureVersion:
         async def _fake_download(v: int) -> None:
             called.append(v)
 
-        monkeypatch.setattr("server.worlds.download_version", _fake_download)
+        monkeypatch.setattr("server.versions.download_version", _fake_download)
         _run(ensure_version(_DV_1_21_5))
         assert called == []
 
@@ -327,76 +318,253 @@ class TestEnsureVersion:
         async def _fake_download(v: int) -> None:
             called.append(v)
 
-        monkeypatch.setattr("server.worlds.download_version", _fake_download)
+        monkeypatch.setattr("server.versions.download_version", _fake_download)
         _run(ensure_version(_DV_1_21_5))
         assert called == [_DV_1_21_5]
 
 
-class TestImportWorldFromZip:
-    def _setup(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-        monkeypatch.setenv("OPENHOST_APP_DATA_DIR", str(tmp_path))
-        monkeypatch.setenv("OPENHOST_APP_TEMP_DIR", str(tmp_path))
-        monkeypatch.setenv("OPENHOST_SQLITE_DEFAULT", str(tmp_path / "db.sqlite3"))
-        monkeypatch.setitem(VERSION_MAP, 4325, "1.21.5")
+def _env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("OPENHOST_APP_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("OPENHOST_APP_TEMP_DIR", str(tmp_path / "tmp"))
+    monkeypatch.setenv("OPENHOST_SQLITE_DEFAULT", str(tmp_path / "db.sqlite3"))
+    (tmp_path / "tmp").mkdir()
 
-    def _make_zip(self, files: dict[str, bytes], prefix: str = "") -> bytes:
-        buf = io.BytesIO()
-        with _zipfile.ZipFile(buf, "w") as zf:
-            for path, content in files.items():
-                zf.writestr(f"{prefix}{path}" if prefix else path, content)
-        return buf.getvalue()
 
-    def test_imports_flat_zip(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-        self._setup(monkeypatch, tmp_path)
-        zip_bytes = self._make_zip({"level.dat": b"nbt", "eula.txt": b"eula=false"})
-        import_world_from_zip(zip_bytes, "myworld", 25565, 4325)
-        assert (tmp_path / "worlds" / "myworld" / "level.dat").read_bytes() == b"nbt"
-        # eula.txt from the zip is overwritten with the enforced value
-        assert (tmp_path / "worlds" / "myworld" / "eula.txt").read_text() == "eula=true\n"
+def _make_zip(files: dict[str, bytes], prefix: str = "") -> bytes:
+    buf = io.BytesIO()
+    with _zipfile.ZipFile(buf, "w") as zf:
+        for path, content in files.items():
+            zf.writestr(f"{prefix}{path}" if prefix else path, content)
+    return buf.getvalue()
 
-    def test_imports_zip_with_top_level_folder(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-        self._setup(monkeypatch, tmp_path)
-        zip_bytes = self._make_zip({"level.dat": b"nbt", "region/r.0.0.mca": b"chunk"}, prefix="myworld/")
-        import_world_from_zip(zip_bytes, "imported", 25565, 4325)
-        assert (tmp_path / "worlds" / "imported" / "level.dat").exists()
-        assert (tmp_path / "worlds" / "imported" / "region" / "r.0.0.mca").read_bytes() == b"chunk"
 
-    def test_raises_if_no_level_dat(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-        self._setup(monkeypatch, tmp_path)
-        zip_bytes = self._make_zip({"server.properties": b"online-mode=false"})
-        with pytest.raises(ValueError, match="level.dat"):
-            import_world_from_zip(zip_bytes, "myworld", 25565, 4325)
-        assert not (tmp_path / "worlds" / "myworld").exists()
+class TestServers:
+    def test_create_get_list_delete(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        _env(monkeypatch, tmp_path)
+        create_server(CreateServerRequest(name="beta", version=4325), 25566)
+        create_server(
+            CreateServerRequest(name="alpha", version=4325, mod_loader="fabric", mod_loader_version="0.16"), 25565
+        )
+        assert (tmp_path / "servers" / "alpha" / "eula.txt").read_text() == "eula=true\n"
+        assert (tmp_path / "servers" / "alpha" / "mods").is_dir()
+        assert not (tmp_path / "servers" / "beta" / "mods").exists()
+        assert [s.name for s in list_servers()] == ["alpha", "beta"]
+        assert get_server("alpha") == ServerInfo(
+            name="alpha", version=4325, port=25565, mod_loader="fabric", mod_loader_version="0.16"
+        )
+        assert get_server("nope") is None
+        delete_server("alpha")
+        assert get_server("alpha") is None
+        assert not (tmp_path / "servers" / "alpha").exists()
 
-    def test_raises_for_bad_zip(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-        self._setup(monkeypatch, tmp_path)
-        with pytest.raises(ValueError, match="Invalid zip"):
-            import_world_from_zip(b"not a zip", "myworld", 25565, 4325)
-        assert not (tmp_path / "worlds" / "myworld").exists()
+    def test_update_jar(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        _env(monkeypatch, tmp_path)
+        create_server(CreateServerRequest(name="s", version=4325), 25565)
+        update_server_jar("s", 4189, "forge", "52.0.1")
+        s = get_server("s")
+        assert s is not None and (s.version, s.mod_loader, s.mod_loader_version) == (4189, "forge", "52.0.1")
+        with pytest.raises(KeyError):
+            update_server_jar("nope", 4189, "vanilla", "")
 
-    def test_raises_if_world_already_exists(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-        self._setup(monkeypatch, tmp_path)
-        (tmp_path / "worlds" / "myworld").mkdir(parents=True)
+    def test_launch_settings_default_roundtrip_and_validation(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        _env(monkeypatch, tmp_path)
+        create_server(CreateServerRequest(name="s", version=4325), 25565)
+        assert get_launch_settings("s") == LaunchSettings(memory_mb=2048, jvm_args="", flags_preset="none")
+        settings = LaunchSettings(memory_mb=4096, jvm_args="-XX:+UseZGC", flags_preset="custom")
+        save_launch_settings("s", settings)
+        assert get_launch_settings("s") == settings
+        server = get_server("s")
+        assert server is not None and server.memory_mb == 4096 and server.flags_preset == "custom"
+        with pytest.raises(ValueError, match="Unknown flags preset"):
+            save_launch_settings("s", LaunchSettings(flags_preset="bogus"))
+        with pytest.raises(ValueError, match="positive"):
+            save_launch_settings("s", LaunchSettings(memory_mb=0))
+        with pytest.raises(KeyError):
+            get_launch_settings("nope")
+
+    def test_last_save(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        _env(monkeypatch, tmp_path)
+        create_server(CreateServerRequest(name="s", version=4325), 25565)
+        set_last_save("s", "creative")
+        server = get_server("s")
+        assert server is not None and server.last_save == "creative"
+
+    def test_worlds_table_is_renamed_and_extended(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        _env(monkeypatch, tmp_path)
+        conn = sqlite3.connect(str(tmp_path / "db.sqlite3"))
+        conn.execute("CREATE TABLE worlds (name TEXT PRIMARY KEY, port INTEGER NOT NULL, version INTEGER NOT NULL)")
+        conn.execute("INSERT INTO worlds VALUES ('old', 25565, 4325)")
+        conn.commit()
+        conn.close()
+        (tmp_path / "servers" / "old").mkdir(parents=True)
+        assert get_server("old") == ServerInfo(name="old", version=4325, port=25565)
+
+
+class TestSaves:
+    def _server(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+        _env(monkeypatch, tmp_path)
+        create_server(CreateServerRequest(name="s", version=4325), 25565)
+        return tmp_path / "servers" / "s"
+
+    def test_create_lists_as_not_generated(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        d = self._server(monkeypatch, tmp_path)
+        create_save("s", "world")
+        assert (d / "world").is_dir()
+        assert [(x.name, x.generated) for x in list_saves("s")] == [("world", False)]
+        (d / "world" / "level.dat").write_bytes(b"nbt")
+        assert [(x.name, x.generated) for x in list_saves("s")] == [("world", True)]
+
+    def test_discovers_folders_with_level_dat_only(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        d = self._server(monkeypatch, tmp_path)
+        (d / "world").mkdir()
+        (d / "world" / "level.dat").write_bytes(b"nbt")
+        (d / "mods").mkdir(exist_ok=True)
+        (d / "logs").mkdir()
+        assert [x.name for x in list_saves("s")] == ["world"]
+
+    def test_rejects_bad_names_and_duplicates(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        self._server(monkeypatch, tmp_path)
+        for bad in ("", "../x", "a/b", "has space", ".hidden", "-dash"):
+            with pytest.raises(ValueError):
+                create_save("s", bad)
+        create_save("s", "world")
         with pytest.raises(ValueError, match="already exists"):
-            import_world_from_zip(b"", "myworld", 25565, 4325)
+            create_save("s", "world")
 
-    def test_rejects_path_traversal(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-        self._setup(monkeypatch, tmp_path)
+    def test_delete(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        d = self._server(monkeypatch, tmp_path)
+        create_save("s", "world")
+        (d / "world" / "level.dat").write_bytes(b"nbt")
+        delete_save("s", "world")
+        assert not (d / "world").exists()
+        assert list_saves("s") == []
+        with pytest.raises(KeyError):
+            delete_save("s", "world")
+
+    def test_delete_refuses_traversal(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        self._server(monkeypatch, tmp_path)
+        create_server(CreateServerRequest(name="other", version=4325), 25566)
+        create_save("other", "world")
+        (tmp_path / "servers" / "other" / "world" / "level.dat").write_bytes(b"nbt")
+        with pytest.raises(ValueError):
+            delete_save("s", "../other/world")
+        assert (tmp_path / "servers" / "other" / "world" / "level.dat").exists()
+
+    def test_import_flat_zip(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        d = self._server(monkeypatch, tmp_path)
+        import_save("s", "imported", _make_zip({"level.dat": b"nbt", "region/r.0.0.mca": b"chunk"}))
+        assert (d / "imported" / "level.dat").read_bytes() == b"nbt"
+        assert (d / "imported" / "region" / "r.0.0.mca").read_bytes() == b"chunk"
+        assert [(x.name, x.generated) for x in list_saves("s")] == [("imported", True)]
+
+    def test_import_strips_single_top_level_folder(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        d = self._server(monkeypatch, tmp_path)
+        import_save("s", "imported", _make_zip({"level.dat": b"nbt"}, prefix="myworld/"))
+        assert (d / "imported" / "level.dat").exists()
+
+    def test_import_requires_level_dat_and_cleans_up(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        d = self._server(monkeypatch, tmp_path)
+        with pytest.raises(ValueError, match="level.dat"):
+            import_save("s", "imported", _make_zip({"server.properties": b"x"}))
+        assert not (d / "imported").exists()
+        assert list_saves("s") == []
+
+    def test_import_rejects_bad_zip_and_traversal(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        d = self._server(monkeypatch, tmp_path)
+        with pytest.raises(ValueError, match="Invalid zip"):
+            import_save("s", "imported", b"not a zip")
         buf = io.BytesIO()
         with _zipfile.ZipFile(buf, "w") as zf:
             zf.writestr("level.dat", b"nbt")
             zf.writestr("../sibling.txt", b"pwned")
         with pytest.raises(ValueError, match="unsafe path"):
-            import_world_from_zip(buf.getvalue(), "myworld", 25565, 4325)
-        assert not (tmp_path / "worlds" / "myworld").exists()
-        assert not (tmp_path / "worlds" / "sibling.txt").exists()
+            import_save("s", "imported", buf.getvalue())
+        assert not (d / "imported").exists()
+        assert not (d / "sibling.txt").exists()
 
-    def test_cleans_up_dest_on_error(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-        self._setup(monkeypatch, tmp_path)
-        zip_bytes = self._make_zip({"no_level_dat.txt": b"oops"})
-        with pytest.raises(ValueError):
-            import_world_from_zip(zip_bytes, "myworld", 25565, 4325)
-        assert not (tmp_path / "worlds" / "myworld").exists()
+
+class TestProperties:
+    def test_defaults_when_missing(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        _env(monkeypatch, tmp_path)
+        (tmp_path / "servers" / "s").mkdir(parents=True)
+        assert read_config("s")["difficulty"] == "easy"
+
+    def test_write_preserves_other_lines(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        _env(monkeypatch, tmp_path)
+        d = tmp_path / "servers" / "s"
+        d.mkdir(parents=True)
+        (d / "server.properties").write_text("#comment\nmotd=hi\nonline-mode=false\n")
+        write_properties("s", {"motd": "hello", "level-name": "creative", "server-port": "25566"})
+        assert (d / "server.properties").read_text() == (
+            "#comment\nmotd=hello\nonline-mode=false\nlevel-name=creative\nserver-port=25566\n"
+        )
+        assert read_config("s")["motd"] == "hello"
+
+
+class TestMigrateDataLayout:
+    def test_renames_worlds_dir(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        _env(monkeypatch, tmp_path)
+        (tmp_path / "worlds" / "s" / "world").mkdir(parents=True)
+        migrate_data_layout()
+        assert (tmp_path / "servers" / "s" / "world").is_dir()
+        assert not (tmp_path / "worlds").exists()
+
+    def test_moves_root_world_into_default_save(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        _env(monkeypatch, tmp_path)
+        d = tmp_path / "servers" / "s"
+        (d / "region").mkdir(parents=True)
+        (d / "level.dat").write_bytes(b"nbt")
+        (d / "region" / "r.0.0.mca").write_bytes(b"chunk")
+        (d / "server.properties").write_text("motd=x\n")
+        (d / "mods").mkdir()
+        migrate_data_layout()
+        assert (d / "world" / "level.dat").exists()
+        assert (d / "world" / "region" / "r.0.0.mca").exists()
+        assert (d / "server.properties").exists() and (d / "mods").is_dir()
+        assert not (d / "level.dat").exists()
+
+    def test_uses_imported_when_world_is_taken(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        _env(monkeypatch, tmp_path)
+        d = tmp_path / "servers" / "s"
+        (d / "world").mkdir(parents=True)
+        (d / "world" / "level.dat").write_bytes(b"generated")
+        (d / "level.dat").write_bytes(b"imported")
+        migrate_data_layout()
+        assert (d / "world" / "level.dat").read_bytes() == b"generated"
+        assert (d / "imported" / "level.dat").read_bytes() == b"imported"
+
+    def test_noop_without_data(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        _env(monkeypatch, tmp_path)
+        migrate_data_layout()
+        assert not (tmp_path / "servers").exists()
+
+
+class TestEffectiveJvmArgs:
+    def test_none_preset_leaves_heap_to_memory_mb(self) -> None:
+        args = effective_jvm_args(2048, "-Xmx8G", "none")
+        assert args == []
+        assert heap_flags(2048, args) == ["-Xmx2048M", "-Xms2048M"]
+
+    def test_custom_preset_passes_args_verbatim(self) -> None:
+        args = effective_jvm_args(2048, "-Xms4G -Xmx4G -XX:+UseZGC", "custom")
+        assert args == ["-Xms4G", "-Xmx4G", "-XX:+UseZGC"]
+        assert heap_flags(2048, args) == []
+
+    def test_aikar_preset_sets_heap_from_memory_mb(self) -> None:
+        args = effective_jvm_args(4096, "-Xmx8G", "aikar")
+        assert args == aikar_flags(4096)
+        assert "-Xmx4096M" in args and "-XX:+UseG1GC" in args
+        assert heap_flags(4096, args) == []
+
+    def test_aikar_large_heap_variant(self) -> None:
+        assert "-XX:G1HeapRegionSize=8M" in aikar_flags(8192)
+        assert "-XX:G1HeapRegionSize=16M" in aikar_flags(12288)
+
+    def test_unknown_preset_raises(self) -> None:
+        with pytest.raises(ValueError, match="Unknown flags preset"):
+            effective_jvm_args(2048, "", "bogus")
 
 
 class TestRequiredJavaVersion:
