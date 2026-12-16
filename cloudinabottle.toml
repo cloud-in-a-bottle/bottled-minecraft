@@ -1,6 +1,6 @@
 [app]
 name = "minecraft"
-version = "1.0.1"
+version = "1.0.2"
 release_tag_format = "semver"
 description = "A self-hosted minecraft server runner"
 
