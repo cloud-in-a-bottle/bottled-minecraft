@@ -21,6 +21,7 @@ from loguru import logger
 from server.migrate import run_migrations
 from server.routes.pages import app_js
 from server.routes.pages import index
+from server.routes.pages import static_files
 from server.routes.running import api_running
 from server.routes.running import api_running_command
 from server.routes.running import api_running_dismiss
@@ -112,6 +113,7 @@ app = Litestar(
         health,
         index,
         app_js,
+        static_files,
         api_versions,
         api_downloaded_versions,
         api_modloader_versions,

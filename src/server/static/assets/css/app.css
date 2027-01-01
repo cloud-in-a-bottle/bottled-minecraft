@@ -1,0 +1,577 @@
+/* Page styles, built on tokens.css. Element defaults, the sky/grass frame and the component looks (buttons, badges,
+   cards, notices, consoles) follow Cloud in a Bottle's base.css and components.css, so this app reads like the rest
+   of the space. */
+
+*,
+*::before,
+*::after {
+    box-sizing: border-box;
+}
+
+html {
+    scrollbar-gutter: stable;
+    -webkit-text-size-adjust: 100%;
+}
+
+body {
+    margin: 0;
+    min-height: 100vh;
+    padding: 0 var(--layout-gutter) calc(var(--grass-height) + var(--space-7));
+    font-family: var(--font-sans);
+    font-size: var(--text-body-md);
+    line-height: var(--leading-body-md);
+    color: var(--fg-primary);
+    background: linear-gradient(180deg, var(--bg-sky) 0%, var(--bg-sky) 80%, var(--bg-meadow) 100%) fixed;
+}
+
+a {
+    color: var(--fg-primary);
+    text-underline-offset: 2px;
+}
+
+a:hover {
+    text-decoration-thickness: 2px;
+}
+
+code,
+.mono {
+    font-family: var(--font-mono);
+}
+
+/* ── Sky and grass ──────────────────────────────────────────────────── */
+
+.deco-clouds,
+.deco-grass {
+    pointer-events: none;
+    user-select: none;
+    z-index: 0;
+}
+
+.deco-clouds {
+    position: absolute;
+    top: 20px;
+    left: 0;
+    right: 0;
+    height: var(--cloud-band-height);
+    overflow: hidden;
+}
+
+.cloud {
+    position: absolute;
+    left: var(--cloud-x);
+    top: var(--cloud-y);
+    width: var(--cloud-w);
+    aspect-ratio: 2.671;
+    background: url("../img/cloud.svg") no-repeat center / 100% 100%;
+    opacity: var(--cloud-opacity);
+    will-change: transform;
+}
+
+@keyframes cloud-drift {
+    from { transform: translateX(calc(-1 * (var(--cloud-x) + var(--cloud-w)))); }
+    to { transform: translateX(calc(100vw - var(--cloud-x))); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .cloud {
+        animation: cloud-drift var(--cloud-duration) linear infinite;
+        animation-delay: var(--cloud-delay);
+    }
+}
+
+.cloud--1 { --cloud-x: 4vw; --cloud-y: 1%; --cloud-w: clamp(58px, 7.4vw, 104px); --cloud-opacity: 0.95; --cloud-duration: 168s; --cloud-delay: -18s; }
+.cloud--2 { --cloud-x: 61vw; --cloud-y: 13%; --cloud-w: clamp(44px, 5.4vw, 76px); --cloud-opacity: 0.85; --cloud-duration: 131s; --cloud-delay: -96s; }
+.cloud--3 { --cloud-x: 30vw; --cloud-y: 7%; --cloud-w: clamp(70px, 9vw, 126px); --cloud-opacity: 1; --cloud-duration: 206s; --cloud-delay: -143s; }
+.cloud--4 { --cloud-x: 86vw; --cloud-y: 27%; --cloud-w: clamp(38px, 4.6vw, 64px); --cloud-opacity: 0.72; --cloud-duration: 117s; --cloud-delay: -52s; }
+.cloud--5 { --cloud-x: 15vw; --cloud-y: 36%; --cloud-w: clamp(62px, 8vw, 112px); --cloud-opacity: 0.78; --cloud-duration: 187s; --cloud-delay: -171s; }
+.cloud--6 { --cloud-x: 49vw; --cloud-y: 51%; --cloud-w: clamp(50px, 6.2vw, 88px); --cloud-opacity: 0.62; --cloud-duration: 149s; --cloud-delay: -110s; }
+
+.deco-grass {
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    height: var(--grass-height);
+    background: url("../img/grass.svg") repeat-x bottom / auto 100%;
+}
+
+@media (max-width: 640px) {
+    .cloud--4,
+    .cloud--6 {
+        display: none;
+    }
+}
+
+/* The sprites are drawn for daylight (white clouds, pale grass): dim them, as the host's dark style does. */
+@media (prefers-color-scheme: dark) {
+    .deco-clouds { opacity: 0.15; }
+    .deco-grass { filter: brightness(0.35); }
+}
+
+/* ── Layout ─────────────────────────────────────────────────────────── */
+
+.layout {
+    position: relative;
+    z-index: 1;
+    max-width: var(--layout-width);
+    margin: 0 auto;
+    padding-top: var(--space-8);
+}
+
+/* The banner: title between two dashed rules, as on the host's pages. */
+h1 {
+    display: flex;
+    align-items: center;
+    gap: var(--space-4);
+    margin: 0 0 var(--space-6);
+    font-size: clamp(var(--text-body-md), 2.2vw, var(--text-body-lg));
+    font-weight: var(--weight-emphasized);
+    line-height: var(--leading-loose);
+}
+
+h1::before,
+h1::after {
+    content: "";
+    flex: 1 1 0;
+    min-width: 12px;
+    height: 2px;
+    background: repeating-linear-gradient(to right, currentColor 0 9px, transparent 9px 15px);
+}
+
+.section { margin-top: var(--space-7); }
+
+.section-title {
+    margin: 0 0 var(--space-2);
+    font-size: var(--text-body-sm);
+    font-weight: var(--weight-emphasized);
+    line-height: var(--leading-body-sm);
+    letter-spacing: var(--tracking-label);
+    text-transform: uppercase;
+}
+
+.section-note {
+    color: var(--fg-secondary);
+    font-weight: var(--weight-regular);
+    letter-spacing: normal;
+    text-transform: none;
+}
+
+.panel {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    padding: var(--space-5);
+    background: var(--bg-surface);
+    border: var(--border-w) solid var(--fg-border);
+    box-shadow: var(--shadow-card);
+}
+
+.row { display: flex; gap: var(--space-2); }
+.row select { flex: 1; }
+
+.empty {
+    padding: var(--space-6);
+    background: var(--bg-surface);
+    border: var(--border-w) solid var(--fg-border);
+    box-shadow: var(--shadow-card);
+    color: var(--fg-secondary);
+    text-align: center;
+}
+
+/* ── Forms ──────────────────────────────────────────────────────────── */
+
+input,
+select,
+textarea,
+button {
+    font: inherit;
+    color: inherit;
+}
+
+select,
+textarea,
+input[type="text"],
+input[type="number"] {
+    width: 100%;
+    padding: var(--space-1) var(--space-2);
+    background: var(--bg-primary);
+    border: var(--border-w) solid var(--fg-border);
+    border-radius: var(--radius-none);
+    font-size: var(--text-body-md);
+}
+
+/* Native selects arrive rounded and OS-tinted: draw a flat chevron instead. */
+select {
+    appearance: none;
+    padding-right: var(--space-6);
+    background-image: linear-gradient(45deg, transparent 50%, var(--fg-primary) 50%),
+                      linear-gradient(135deg, var(--fg-primary) 50%, transparent 50%);
+    background-position: right 12px top 55%, right 7px top 55%;
+    background-size: 5px 5px, 5px 5px;
+    background-repeat: no-repeat;
+}
+
+textarea { resize: vertical; }
+
+input[type="file"] { cursor: pointer; }
+
+input[type="checkbox"] {
+    appearance: none;
+    display: inline-grid;
+    place-content: center;
+    flex: none;
+    width: 14px;
+    height: 14px;
+    margin: 0;
+    background: var(--bg-primary);
+    border: var(--border-w) solid var(--fg-border);
+    cursor: pointer;
+}
+
+input[type="checkbox"]:checked { background: var(--interactive-primary); }
+
+input[type="checkbox"]:checked::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    background: var(--fg-primary);
+}
+
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+button:focus-visible,
+a:focus-visible {
+    outline: 2px solid var(--fg-primary);
+    outline-offset: 1px;
+}
+
+.field { margin-bottom: var(--space-4); }
+.panel .field { margin-bottom: 0; }
+
+label {
+    display: block;
+    margin-bottom: var(--space-1);
+    font-weight: var(--weight-emphasized);
+}
+
+.checkbox-label {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin-bottom: 0;
+    font-weight: var(--weight-regular);
+    cursor: pointer;
+    user-select: none;
+}
+
+.help {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 14px;
+    height: 14px;
+    margin-left: var(--space-1);
+    border: var(--border-w) solid var(--fg-border);
+    background: var(--bg-primary);
+    color: var(--fg-secondary);
+    font-size: 10px;
+    font-weight: var(--weight-emphasized);
+    vertical-align: middle;
+    cursor: default;
+    user-select: none;
+}
+
+/* Fold-out forms: new server, import save, change version. */
+.new-world {
+    display: none;
+    flex-direction: column;
+    gap: var(--space-2);
+    margin-top: var(--space-2);
+}
+
+.new-world.open {
+    display: flex;
+    padding: var(--space-5);
+    background: var(--bg-surface);
+    border: var(--border-w) solid var(--fg-border);
+    box-shadow: var(--shadow-card);
+}
+
+.new-world-row { display: flex; gap: var(--space-2); }
+.new-world-row select { flex: 1; }
+
+/* ── Buttons ────────────────────────────────────────────────────────── */
+
+button,
+a.btn-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+    min-height: 28px;
+    padding: 3px var(--space-3);
+    background: var(--bg-primary);
+    border: var(--border-w) solid var(--fg-border);
+    border-radius: var(--radius-none);
+    color: var(--fg-primary);
+    font-size: var(--text-body-md);
+    line-height: var(--leading-body-sm);
+    text-decoration: none;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+/* Hover and press are overlays, so one rule darkens every fill. */
+button:not(:disabled):hover,
+a.btn-link:hover {
+    background-image: linear-gradient(var(--interactive-hover), var(--interactive-hover));
+}
+
+button:not(:disabled):active,
+a.btn-link:active {
+    background-image: linear-gradient(var(--interactive-active), var(--interactive-active));
+}
+
+button:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+.btn-primary {
+    background-color: var(--interactive-primary);
+    border-color: var(--interactive-primary);
+}
+
+.btn-stop,
+.btn-danger {
+    background-color: var(--bg-status-negative);
+    color: var(--fg-status-negative);
+}
+
+@media (hover: none) {
+    button,
+    a.btn-link {
+        min-height: 36px;
+    }
+}
+
+/* ── Server and save lists ──────────────────────────────────────────── */
+
+/* Rows stack into one bordered list, sharing their borders like the host's app list. */
+.server-list { box-shadow: var(--shadow-card); }
+.server-list:has(> .empty) { box-shadow: none; }
+
+.server-card,
+.save-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    min-height: 40px;
+    padding: var(--space-2) var(--space-4);
+    margin-bottom: -1px;
+    background: var(--bg-surface);
+    border: var(--border-w) solid var(--fg-border);
+}
+
+.server-card:last-child,
+.save-row:last-child {
+    margin-bottom: 0;
+}
+
+.server-card.running,
+.save-row.running {
+    background: var(--bg-status-positive);
+}
+
+.server-card.crashed { background: var(--bg-status-negative); }
+.server-card.clickable { cursor: pointer; }
+
+.server-card.clickable:hover {
+    background-image: linear-gradient(var(--interactive-hover), var(--interactive-hover));
+}
+
+.server-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.server-title,
+.save-name {
+    font-weight: var(--weight-emphasized);
+}
+
+.server-detail { color: var(--fg-secondary); }
+.server-join { font-family: var(--font-mono); font-size: var(--text-body-sm); }
+.save-note { margin-left: var(--space-1); color: var(--fg-secondary); font-size: var(--text-body-sm); }
+
+/* Square status chips. */
+.badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px var(--space-2);
+    background: var(--bg-surface);
+    border: var(--border-w) solid var(--fg-border);
+    color: var(--fg-secondary);
+    font-size: var(--text-body-sm);
+    font-weight: var(--weight-emphasized);
+    line-height: var(--leading-body-sm);
+    white-space: nowrap;
+}
+
+.badge.running {
+    background: var(--bg-status-positive);
+    color: var(--fg-status-positive);
+}
+
+.badge.crashed {
+    background: var(--bg-status-negative);
+    color: var(--fg-status-negative);
+}
+
+/* ── Progress and errors ────────────────────────────────────────────── */
+
+.download-indicator {
+    display: none;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-1) 0;
+    color: var(--fg-secondary);
+}
+
+.download-indicator.visible { display: flex; }
+
+/* A square spinner: it keeps the sharp corners of everything around it. */
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.spinner {
+    flex-shrink: 0;
+    width: 12px;
+    height: 12px;
+    border: 2px solid var(--fg-border);
+    border-top-color: var(--fg-primary);
+    animation: spin 0.8s linear infinite;
+}
+
+.error-banner {
+    display: none;
+    position: relative;
+    z-index: 1;
+    max-width: var(--layout-width);
+    margin: var(--space-4) auto 0;
+    align-items: flex-start;
+    gap: var(--space-3);
+    padding: var(--space-3) var(--space-4);
+    background: var(--bg-status-negative);
+    border: var(--border-w) solid var(--fg-border);
+    border-left-width: 3px;
+    color: var(--fg-status-negative);
+}
+
+.error-banner.visible { display: flex; }
+.error-banner-msg { flex: 1; }
+
+.error-banner .error-banner-close {
+    min-height: 0;
+    padding: 0;
+    background: none;
+    border: none;
+    color: inherit;
+    font-size: var(--text-body-lg);
+    line-height: 1;
+}
+
+/* ── Server page ────────────────────────────────────────────────────── */
+
+.detail-header {
+    display: flex;
+    align-items: center;
+    gap: var(--space-4);
+    margin-bottom: var(--space-6);
+}
+
+.detail-title {
+    flex: 1;
+    font-size: var(--text-body-lg);
+    font-weight: var(--weight-emphasized);
+}
+
+.stat-bar {
+    display: flex;
+    margin-bottom: var(--space-4);
+    background: var(--bg-surface);
+    border: var(--border-w) solid var(--fg-border);
+    box-shadow: var(--shadow-card);
+}
+
+.stat-cell {
+    flex: 1;
+    min-width: 0;
+    padding: var(--space-3) var(--space-4);
+    border-right: var(--border-w) solid var(--fg-border);
+}
+
+.stat-cell:last-child { border-right: none; }
+
+.stat-label {
+    color: var(--fg-secondary);
+    font-size: var(--text-body-sm);
+    font-weight: var(--weight-emphasized);
+    letter-spacing: var(--tracking-label);
+    text-transform: uppercase;
+}
+
+.stat-value {
+    margin-top: 2px;
+    font-weight: var(--weight-emphasized);
+    overflow-wrap: anywhere;
+}
+
+/* Consoles stay dark in every style. */
+.terminal {
+    height: 520px;
+    margin-bottom: var(--space-2);
+    padding: var(--space-4);
+    overflow-y: auto;
+    background: var(--bg-console);
+    border: var(--border-w) solid var(--fg-border);
+    box-shadow: var(--shadow-card);
+    color: var(--fg-console);
+    font-family: var(--font-mono);
+    font-size: var(--text-body-sm);
+    line-height: 1.55;
+    white-space: pre-wrap;
+    word-break: break-all;
+}
+
+.terminal-input { display: flex; gap: var(--space-2); }
+.terminal-input input { flex: 1; font-family: var(--font-mono); }
+
+.session-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: var(--space-2) 0;
+    border-bottom: var(--border-w) solid var(--fg-border);
+}
+
+.session-label { color: var(--fg-secondary); }
+
+.muted { color: var(--fg-secondary); }
+.mono-value { font-family: var(--font-mono); font-size: var(--text-body-sm); }
+
+/* The current version, shown as a read-only field next to its Change button. */
+.value-box {
+    flex: 1;
+    padding: var(--space-1) var(--space-2);
+    background: var(--bg-primary);
+    border: var(--border-w) solid var(--fg-border);
+}
+
+@media (max-width: 640px) {
+    .stat-bar { flex-wrap: wrap; }
+    .stat-cell { flex-basis: 50%; border-bottom: var(--border-w) solid var(--fg-border); }
+}

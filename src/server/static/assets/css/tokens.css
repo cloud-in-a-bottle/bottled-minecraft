@@ -1,0 +1,169 @@
+/* Design tokens from Cloud in a Bottle (https://github.com/cloud-in-a-bottle/cloud-in-a-bottle, AGPL-3.0), used
+   here under this repo's MIT license with the maintainers' permission:
+   https://github.com/cloud-in-a-bottle/cloud-in-a-bottle/issues/538#issuecomment-7789477327
+
+   Copied from compute_space/src/compute_space/web/static/css/tokens.css and themes.css at
+   b463ccf8c065abdb09a7da3cda40a840fc47f1b1.
+   The :root block is tokens.css unchanged, and the dark block is themes.css's dark style, so to pick up a change
+   upstream, copy both again and diff. The only difference is that dark mode follows the browser's
+   prefers-color-scheme here, because the host does not tell apps which style its owner picked. */
+
+:root {
+  /* Color. Names match the Figma variables one to one: bg/status/info is
+     --bg-status-info. Translucent values are fg/primary (#121212) at an opacity, so they
+     tint whatever surface they sit on. */
+
+  /* bg */
+  --bg-surface: #fcfcfc;
+  --bg-primary: #ffffff;
+  --bg-secondary: #f2f2f2;
+  --bg-sky: #eef8ff;
+  --bg-meadow: #ecffe1;
+  --bg-disabled: #dadada;
+
+  /* bg/status */
+  --bg-status-negative: #ffe4e4;
+  --bg-status-positive: #f2ffe9;
+  --bg-status-warning: #fff8e6;
+  --bg-status-info: #e6f2ff;
+
+  /* fg */
+  --fg-primary: #121212;
+  --fg-secondary: rgb(18 18 18 / 0.6);
+  --fg-border: rgb(18 18 18 / 0.2);
+  --fg-disabled: rgb(18 18 18 / 0.5);
+  --fg-inverted: #ffffff;
+  --fg-inverted-secondary: rgb(255 255 255 / 0.6);
+
+  /* Consoles (terminal, logs) stay dark in every style, so they get their own
+     colors rather than borrowing the page's inverse, which turns light in dark mode. */
+  --bg-console: #121212;
+  --fg-console: #ffffff;
+  --fg-console-secondary: rgb(255 255 255 / 0.6);
+
+  /* fg/status */
+  --fg-status-negative: #9f3a34;
+  --fg-status-positive: #486839;
+  --fg-status-warning: #7e5f2e;
+  --fg-status-info: #375a66;
+
+  /* interactive. Hover and active are overlays: apply them as
+     background-image: linear-gradient(var(--interactive-hover), var(--interactive-hover));
+     so they darken any fill without a separate hover color per component. */
+  --interactive-primary: #a2d9ff;
+  --interactive-accent: #d4ffbc;
+  --interactive-hover: rgb(18 18 18 / 0.05);
+  --interactive-active: rgb(18 18 18 / 0.1);
+
+  /* Donut neutrals. Free headroom reads as a pale wash, host-but-not-app as a
+     deep blue, so neither competes with the pastel per-app slices. */
+  --color-chart-unused: #d9ecfa;
+  --color-chart-system: #3f6f9c;
+  --color-chart-swap: #7fa6cc;
+
+  /* Type. Names match the Figma text styles: "body md / emphasized" is
+     --text-body-md + --leading-body-md + --weight-emphasized. Interface text is
+     Inter; IBM Plex Mono is only for code-like values (code, logs, terminal). */
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --text-body-lg: 16px;
+  --text-body-md: 14px;
+  --text-body-sm: 12px;
+
+  /* Figma "auto" line height is the font's own (normal); body md is 130%. */
+  --leading-body-lg: normal;
+  --leading-body-md: 1.3;
+  --leading-body-sm: normal;
+
+  --weight-regular: 400;
+  --weight-emphasized: 500;
+
+  /* Uppercase labels (section labels, table headers) keep a little tracking. */
+  --tracking-label: 0.72px;
+
+  /* Layout, not type: the banner and back link sit in a fixed-height band. */
+  --leading-loose: 36px;
+
+  /* Space */
+  --space-0: 0;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 10px;
+  --space-4: 12px;
+  --space-5: 18px;
+  --space-6: 24px;
+  --space-7: 32px;
+  --space-8: 48px;
+
+  /* Shape */
+  --radius-none: 0;
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --border-w: 1px;
+  --shadow-card: 2px 2px 0 rgba(0, 0, 0, 0.1);
+
+  /* Layout */
+  /* One content width for every page. Terminal and logs opt out entirely via
+     .layout--full: they are viewers, and want the whole window. */
+  --layout-width: 800px;
+  --layout-width-narrow: 420px;
+  --layout-gutter: 16px;
+  --grass-height: 24px;
+  --cloud-band-height: clamp(230px, 56vh, 520px);
+}
+
+@media (max-width: 640px) {
+  :root {
+    --cloud-band-height: clamp(140px, 30vh, 220px);
+    --layout-gutter: 12px;
+    --grass-height: 16px;
+  }
+}
+
+/* themes.css: [data-style="dark"] */
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+
+    --bg-surface: #182433;
+    --bg-primary: #1d2b3c;
+    --bg-secondary: #223246;
+    --bg-sky: #0f1a26;
+    --bg-meadow: #13231c;
+    --bg-disabled: #3a4757;
+
+    --bg-status-negative: #3a1f22;
+    --bg-status-positive: #1e3320;
+    --bg-status-warning: #36301a;
+    --bg-status-info: #1a2c40;
+
+    --fg-primary: #e6eef6;
+    --fg-secondary: rgb(230 238 246 / 0.65);
+    --fg-border: rgb(230 238 246 / 0.18);
+    --fg-disabled: rgb(230 238 246 / 0.45);
+    --fg-inverted: #0f1a26;
+    --fg-inverted-secondary: rgb(15 26 38 / 0.65);
+
+    --bg-console: #0b1219;
+    --fg-console: #e6eef6;
+    --fg-console-secondary: rgb(230 238 246 / 0.65);
+
+    --fg-status-negative: #ff9e97;
+    --fg-status-positive: #a8dc8e;
+    --fg-status-warning: #e9c37a;
+    --fg-status-info: #9cc8da;
+
+    --interactive-primary: #2b5a80;
+    --interactive-accent: #35602a;
+    --interactive-hover: rgb(230 238 246 / 0.06);
+    --interactive-active: rgb(230 238 246 / 0.12);
+
+    --color-chart-unused: #233a52;
+    --color-chart-system: #7fb0dc;
+    --color-chart-swap: #4f7aa3;
+
+    --shadow-card: 2px 2px 0 rgba(0, 0, 0, 0.35);
+  }
+}
