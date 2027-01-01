@@ -2,278 +2,31 @@
 <html lang="en">
 <head>
     <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Minecraft Servers</title>
-    <style>
-        * { box-sizing: border-box; }
-        body {
-            font-family: system-ui, sans-serif;
-            max-width: 960px;
-            margin: 48px auto;
-            padding: 0 24px;
-            color: #1a1a1a;
-        }
-        h1 { font-size: 1.4rem; margin-bottom: 20px; }
-
-        /* Server list */
-        .server-list { display: flex; flex-direction: column; gap: 8px; }
-        .server-card {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            padding: 12px 14px;
-            border-radius: 6px;
-            background: #f2f2f2;
-            font-size: 0.9rem;
-        }
-        .server-card.running { background: #edf7ee; }
-        .server-card.crashed { background: #fce8e8; }
-        .server-meta { display: flex; flex-direction: column; gap: 2px; }
-        .server-title { font-weight: 500; }
-        .server-detail { color: #666; font-size: 0.82rem; }
-        .server-join { font-size: 0.82rem; color: #2d7d3a; font-family: ui-monospace, monospace; }
-        .badge {
-            display: inline-block;
-            font-size: 0.75rem;
-            padding: 2px 7px;
-            border-radius: 10px;
-            background: #ddd;
-            color: #555;
-        }
-        .badge.running { background: #c3eac7; color: #1c5e28; }
-        .badge.crashed { background: #f5a0a0; color: #7f0000; }
-        #detail-badge { font-size: 0.9rem; padding: 4px 12px; }
-        .empty { color: #999; font-size: 0.9rem; padding: 12px 0; }
-
-        /* Form */
-        .field { margin-bottom: 14px; }
-        label { display: block; font-size: 0.85rem; color: #555; margin-bottom: 4px; }
-        select.empty { color: #aaa; }
-        .tag-list { display: flex; flex-wrap: wrap; gap: 4px; min-height: 22px; }
-        .tag-list-scroll { max-height: 88px; overflow-y: auto; }
-        .tag {
-            display: inline-block;
-            padding: 2px 8px;
-            border-radius: 10px;
-            background: #f0f0f0;
-            color: #444;
-            font-size: 0.8rem;
-        }
-        .tag-empty { color: #999; font-size: 0.85rem; line-height: 22px; }
-        .help {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            width: 13px;
-            height: 13px;
-            border-radius: 50%;
-            background: #d4d4d4;
-            color: #666;
-            font-size: 0.65rem;
-            font-weight: 600;
-            cursor: default;
-            user-select: none;
-            margin-left: 3px;
-            vertical-align: middle;
-        }
-        select, input[type=text], input[type=number] {
-            width: 100%;
-            padding: 7px 10px;
-            border: 1px solid #d4d4d4;
-            border-radius: 5px;
-            font-size: 0.95rem;
-            background: #fff;
-        }
-        .row { display: flex; gap: 8px; }
-        .row select { flex: 1; }
-        .section { margin-top: 28px; }
-        .section-title { font-size: 0.95rem; font-weight: 600; margin: 0 0 10px; }
-        .section-note { font-size: 0.8rem; color: #999; font-weight: 400; }
-        .panel {
-            background: #f5f5f5;
-            border-radius: 7px;
-            padding: 14px;
-            box-shadow: 0 1px 4px rgba(0,0,0,0.08);
-            display: flex;
-            flex-direction: column;
-            gap: 10px;
-        }
-        .panel .field { margin-bottom: 0; }
-        .server-card.clickable { cursor: pointer; }
-        .server-card.clickable:hover { filter: brightness(0.97); }
-        .save-row {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 8px;
-            padding: 10px 14px;
-            border-radius: 6px;
-            background: #f7f7f7;
-            font-size: 0.9rem;
-        }
-        .save-row.running { background: #edf7ee; }
-        .save-name { font-weight: 500; }
-        .save-note { color: #888; font-size: 0.8rem; margin-left: 6px; }
-        textarea { width: 100%; box-sizing: border-box; }
-        .btn-danger { background: #fff; color: #c0392b; border-color: #e6b0aa; }
-        .btn-danger:hover { background: #fdf0ef; }
-        .new-world { display: none; margin-top: 8px; flex-direction: column; gap: 6px; }
-        .new-world.open {
-            display: flex;
-            background: #f5f5f5;
-            border-radius: 7px;
-            padding: 14px;
-            box-shadow: 0 1px 4px rgba(0,0,0,0.15);
-        }
-        .new-world-row { display: flex; gap: 8px; }
-        .new-world-row select { flex: 1; }
-
-        button {
-            padding: 7px 14px;
-            border-radius: 5px;
-            border: 1px solid #d4d4d4;
-            background: #fff;
-            cursor: pointer;
-            font-size: 0.9rem;
-            white-space: nowrap;
-        }
-        button:hover { background: #f0f0f0; }
-        button:disabled { opacity: 0.55; cursor: not-allowed; }
-        button:disabled:hover { background: #fff; }
-        .btn-primary { background: #2d7d3a; color: #fff; border-color: #2d7d3a; }
-        .btn-primary:hover { background: #256830; }
-        .btn-primary:disabled:hover { background: #2d7d3a; }
-        .btn-stop { background: #c0392b; color: #fff; border-color: #c0392b; }
-        .btn-stop:hover { background: #a93226; }
-        a.btn-link {
-            display: inline-block;
-            padding: 7px 14px;
-            border-radius: 5px;
-            border: 1px solid #d4d4d4;
-            background: #fff;
-            font-size: 0.9rem;
-            white-space: nowrap;
-            text-decoration: none;
-            color: inherit;
-        }
-        a.btn-link:hover { background: #f0f0f0; }
-        input[type=file] { font-size: 0.9rem; cursor: pointer; }
-
-        /* Checkbox */
-        .checkbox-label {
-            display: flex;
-            align-items: center;
-            gap: 6px;
-            font-size: 0.85rem;
-            color: #555;
-            cursor: pointer;
-            user-select: none;
-            margin-bottom: 0;
-        }
-        .checkbox-label input { width: auto; }
-        .checkbox-label a { color: #2d7d3a; }
-
-        /* Download indicator */
-        .download-indicator {
-            display: none;
-            align-items: center;
-            gap: 8px;
-            font-size: 0.88rem;
-            color: #555;
-            padding: 4px 0;
-        }
-        .download-indicator.visible { display: flex; }
-        @keyframes spin { to { transform: rotate(360deg); } }
-        .spinner {
-            width: 14px;
-            height: 14px;
-            border: 2px solid #d4d4d4;
-            border-top-color: #2d7d3a;
-            border-radius: 50%;
-            animation: spin 0.8s linear infinite;
-            flex-shrink: 0;
-        }
-
-        /* Error banner */
-        .error-banner {
-            display: none;
-            background: #fce8e8;
-            border: 1px solid #f5a0a0;
-            color: #7f0000;
-            padding: 10px 14px;
-            border-radius: 6px;
-            margin-bottom: 16px;
-            font-size: 0.9rem;
-            align-items: flex-start;
-            gap: 10px;
-        }
-        .error-banner.visible { display: flex; }
-        .error-banner-msg { flex: 1; }
-        .error-banner-close { background: none; border: none; cursor: pointer; font-size: 1.1rem; color: #7f0000; padding: 0; line-height: 1; }
-
-        /* Past sessions */
-        .sessions-world { margin-bottom: 16px; }
-        .sessions-world-name { font-weight: 500; font-size: 0.9rem; margin-bottom: 6px; }
-        .session-row {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            padding: 6px 0;
-            border-bottom: 1px solid #f2f2f2;
-        }
-        .session-label { font-size: 0.85rem; color: #555; }
-
-        /* Detail / session view */
-        .detail-header {
-            display: flex;
-            align-items: center;
-            gap: 12px;
-            margin-bottom: 20px;
-        }
-        .detail-title { flex: 1; font-weight: 600; }
-        .stat-bar {
-            display: flex;
-            border: 1px solid #e0e0e0;
-            border-radius: 6px;
-            overflow: hidden;
-            margin-bottom: 12px;
-        }
-        .stat-cell {
-            flex: 1;
-            padding: 10px 14px;
-            background: #f8f8f8;
-            border-right: 1px solid #e0e0e0;
-        }
-        .stat-cell:last-child { border-right: none; }
-        .stat-label { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.05em; color: #888; }
-        .stat-value { font-size: 0.95rem; font-weight: 500; margin-top: 2px; }
-        .terminal {
-            background: #1a1a1a;
-            color: #d4d4d4;
-            font-family: ui-monospace, 'Cascadia Code', 'Source Code Pro', Menlo, monospace;
-            font-size: 0.78rem;
-            line-height: 1.55;
-            padding: 12px 14px;
-            border-radius: 6px;
-            height: 520px;
-            overflow-y: auto;
-            margin-bottom: 8px;
-            white-space: pre-wrap;
-            word-break: break-all;
-        }
-        .terminal-input { display: flex; gap: 8px; }
-        .terminal-input input {
-            flex: 1;
-            font-family: ui-monospace, 'Cascadia Code', 'Source Code Pro', Menlo, monospace;
-            font-size: 0.88rem;
-        }
-    </style>
+    <link rel="preload" href="/static/fonts/inter-5.3.0/inter-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="/static/fonts/inter-5.3.0/inter-latin-500-normal.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="/static/css/fonts.css">
+    <link rel="stylesheet" href="/static/css/tokens.css">
+    <link rel="stylesheet" href="/static/css/app.css">
 </head>
 <body>
+    <div class="deco-clouds" aria-hidden="true">
+        <span class="cloud cloud--1"></span>
+        <span class="cloud cloud--2"></span>
+        <span class="cloud cloud--3"></span>
+        <span class="cloud cloud--4"></span>
+        <span class="cloud cloud--5"></span>
+        <span class="cloud cloud--6"></span>
+    </div>
+    <div class="deco-grass" aria-hidden="true"></div>
+
     <div id="error-banner" class="error-banner">
         <span id="error-message" class="error-banner-msg"></span>
         <button class="error-banner-close" onclick="clearError()">×</button>
     </div>
 
+    <div class="layout">
     <!-- ── Main view ─────────────────────────────────────────────────────── -->
     <div id="main-view">
         <h1>Minecraft Servers</h1>
@@ -281,7 +34,7 @@
         <div id="servers-section">
             <div class="field">
                 <div class="row" style="justify-content:space-between;align-items:center">
-                    <label style="margin:0">Each server has its own version, mod loader, port and settings, and can hold several saves.</label>
+                    <label class="muted" style="margin:0;font-weight:400">Each server has its own version, mod loader, port and settings, and can hold several saves.</label>
                     <button onclick="toggleNewServer()">+ New server</button>
                 </div>
                 <div class="new-world" id="new-server-form">
@@ -307,7 +60,7 @@
                         <select id="new-server-loader-version"><option disabled selected>Select MC version first</option></select>
                     </div>
                     <div class="new-world-row" style="align-items:center">
-                        <span style="font-size:0.85rem;color:#555;white-space:nowrap;flex-shrink:0">
+                        <span style="white-space:nowrap;flex-shrink:0">
                             Port <span class="help" title="The TCP port players connect to (e.g. :25565). Each server keeps the same port so friends can always reconnect at the same address.">?</span>
                         </span>
                         <select id="new-server-port"></select>
@@ -354,7 +107,7 @@
                 </div>
                 <div class="stat-cell">
                     <div class="stat-label">Address</div>
-                    <div class="stat-value" id="stat-address" style="font-family:ui-monospace,monospace;font-size:0.85rem">—</div>
+                    <div class="stat-value mono-value" id="stat-address">—</div>
                 </div>
                 <div class="stat-cell">
                     <div class="stat-label">CPU</div>
@@ -416,7 +169,7 @@
                 </div>
                 <div class="field" id="ls-custom-row" style="display:none">
                     <label>Custom JVM args <span class="help" title="Passed verbatim. If these set -Xmx, the memory field above is ignored.">?</span></label>
-                    <textarea id="ls-jvm" rows="4" spellcheck="false" placeholder="-Xms4G -Xmx4G&#10;-XX:+UseZGC -XX:+ZGenerational&#10;-XX:+AlwaysPreTouch -XX:+DisableExplicitGC" style="font-family:monospace;font-size:0.85rem;resize:vertical"></textarea>
+                    <textarea id="ls-jvm" rows="4" spellcheck="false" placeholder="-Xms4G -Xmx4G&#10;-XX:+UseZGC -XX:+ZGenerational&#10;-XX:+AlwaysPreTouch -XX:+DisableExplicitGC" class="mono-value"></textarea>
                 </div>
                 <div><button id="ls-save-btn" class="btn-primary" onclick="saveLaunchSettings()">Save launch settings</button></div>
             </div>
@@ -479,7 +232,7 @@
         <div class="section">
             <h2 class="section-title">Version and mod loader</h2>
             <div class="row">
-                <span id="current-jar-label" style="flex:1;padding:7px 10px;border:1px solid #d4d4d4;border-radius:5px;font-size:0.95rem;color:#444;background:#fff"></span>
+                <span id="current-jar-label" class="value-box"></span>
                 <button onclick="toggleJarForm()">Change</button>
                 <a id="file-browser-link" class="btn-link" target="_blank" rel="noopener noreferrer">Open in File Browser</a>
                 <a id="mods-folder-link" class="btn-link" target="_blank" rel="noopener noreferrer" style="display:none">Open mods folder</a>
@@ -520,7 +273,7 @@
             <div id="logs-list"><div class="empty">Loading…</div></div>
             <div id="log-viewer" style="display:none;margin-top:10px">
                 <div class="row" style="align-items:center;margin-bottom:6px">
-                    <span id="log-viewer-title" style="flex:1;font-size:0.85rem;color:#555"></span>
+                    <span id="log-viewer-title" class="muted" style="flex:1"></span>
                     <button onclick="closeLog()">Close</button>
                 </div>
                 <div id="log-terminal" class="terminal" style="height:360px"></div>
@@ -530,10 +283,12 @@
         <div class="section">
             <h2 class="section-title">Delete server</h2>
             <div class="row" style="align-items:center">
-                <span style="flex:1;font-size:0.85rem;color:#666">Removes this server, all of its saves, mods and settings. Cannot be undone.</span>
+                <span class="muted" style="flex:1">Removes this server, all of its saves, mods and settings. Cannot be undone.</span>
                 <button id="delete-server-btn" class="btn-danger" onclick="deleteCurrentServer()">Delete server</button>
             </div>
         </div>
+    </div>
+
     </div>
 
     <script src="/app.js"></script>

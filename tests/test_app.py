@@ -1,3 +1,5 @@
+import re
+
 import httpx
 from openhost_test_harness import OpenhostStack
 from playwright.sync_api import Page
@@ -15,6 +17,25 @@ def test_home_page_renders(stack: OpenhostStack, page: Page) -> None:
     page.goto(stack.url)
     expect(page.get_by_role("heading", name="Minecraft Servers")).to_be_visible()
     expect(page.get_by_role("button", name="+ New server")).to_be_visible()
+
+
+def test_home_page_assets_load(stack: OpenhostStack, page: Page) -> None:
+    failed: list[str] = []
+    page.on("requestfailed", lambda request: failed.append(request.url))
+    page.on("response", lambda response: failed.append(response.url) if response.status >= 400 else None)
+    stack.playwright_login(page)
+    page.goto(stack.url)
+    # Not "networkidle": the page holds an event stream open for as long as it's shown.
+    page.wait_for_load_state("load")
+    page.evaluate("document.fonts.ready")
+    assert failed == []
+    expect(page.locator("body")).to_have_css("font-family", re.compile(r"^\"?Inter"))
+
+
+def test_static_assets_must_be_revalidated(stack: OpenhostStack) -> None:
+    response = stack.owner_session.get(f"{stack.url}/static/css/app.css")
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-cache"
 
 
 def test_api_servers_returns_list(stack: OpenhostStack) -> None:
